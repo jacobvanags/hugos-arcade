@@ -3,6 +3,7 @@ import { achievements as achievementDefs } from './achievements.js';
 import { levels } from './data/levels.js';
 import { mapNodes, findNodeInDirection } from './data/map-data.js';
 import { createInputManager } from '../../shared/input-manager.js';
+import { DECK } from '../../shared/gamepad.js';
 import { createParticleSystem, emitExplosion, emitSparkle } from '../../shared/particle-system.js';
 import { createPlayer, updatePlayer, damagePlayer, tryShoot, getCurrentWeapon } from './systems/player-system.js';
 import { createEnemy, updateEnemies, damageEnemy } from './systems/enemy-system.js';
@@ -921,7 +922,7 @@ export class Game {
       this.selectedNode = selected && isNodeAccessible(selected, this.unlockedLevels, this.secretLevelsUnlocked)
         ? selected.id : mapNodes.find(n => n.levelIdx === Math.min(17, this.unlockedLevels - 1))?.id || 0;
       this.home = createHome(state.home);
-      this.autoFire = state.autoFire ?? (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+      this.autoFire = state.autoFire ?? (!DECK && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
       if (state.difficulty && config.difficulties[state.difficulty]) {
         this.difficulty = state.difficulty;
       }

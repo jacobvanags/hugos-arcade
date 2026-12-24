@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import NameInput from '../components/NameInput';
 import { usePlayer } from '../context/PlayerContext';
 import { useAchievements } from '../context/AchievementContext';
 import { generateAvatarDataURL } from '../shared/sprite-factory';
@@ -10,15 +11,8 @@ export default function Profile() {
   const { getAllAchievements } = useAchievements();
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState(player.name);
-  const [avatarUrls, setAvatarUrls] = useState([]);
-
-  useEffect(() => {
-    const urls = [];
-    for (let i = 0; i < AVATAR_COUNT; i++) {
-      urls.push(generateAvatarDataURL(i, 120));
-    }
-    setAvatarUrls(urls);
-  }, []);
+  const [avatarUrls] = useState(() =>
+    Array.from({ length: AVATAR_COUNT }, (_, i) => generateAvatarDataURL(i, 120)));
 
   const achievements = getAllAchievements();
   const unlocked = achievements.filter((a) => a.unlocked).length;
@@ -52,16 +46,16 @@ export default function Profile() {
           <div style={styles.profileInfo}>
             {editing ? (
               <div style={styles.editRow}>
-                <input
+                <NameInput
                   value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
+                  onValue={setNameInput}
                   onKeyDown={(e) => e.key === 'Enter' && handleSaveName()}
                   style={styles.nameInput}
                   autoFocus
                   maxLength={20}
                 />
                 <button className="btn btn-primary" onClick={handleSaveName}>Save</button>
-                <button className="btn btn-ghost" onClick={() => { setEditing(false); setNameInput(player.name); }}>Cancel</button>
+                <button className="btn btn-ghost" data-deck-back onClick={() => { setEditing(false); setNameInput(player.name); }}>Cancel</button>
               </div>
             ) : (
               <div style={styles.nameRow}>

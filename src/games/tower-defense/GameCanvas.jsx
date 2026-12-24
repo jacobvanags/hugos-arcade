@@ -3,9 +3,12 @@ import { Game, manifest, achievements } from './index.js';
 import { usePlayer } from '../../context/PlayerContext.jsx';
 import { useAchievements } from '../../context/AchievementContext.jsx';
 import { resumeAudio, playSFX, getMasterVolume, getSFXVolume, getMusicVolume } from '../../shared/audio-engine.js';
+import { DECK } from '../../shared/gamepad.js';
+import { connectDefensePad } from './gamepad.js';
 
 export default function GameCanvas({ onExit }) {
   const canvasRef = useRef(null);
+  const hintRef = useRef(null);
   const gameRef = useRef(null);
   const animFrameRef = useRef(null);
   const lastTimeRef = useRef(null);
@@ -76,6 +79,7 @@ export default function GameCanvas({ onExit }) {
     const game = new Game();
     gameRef.current = game;
     game.init(canvas, arcadeAPI);
+    const controller = DECK ? connectDefensePad(game, hintRef.current) : null;
     incrementGamesPlayed();
 
     let playTimeAccum = 0;
@@ -85,8 +89,10 @@ export default function GameCanvas({ onExit }) {
       const dt = Math.min((timestamp - lastTimeRef.current) / 1000, 0.1);
       lastTimeRef.current = timestamp;
 
+      controller?.update(dt, timestamp);
       game.update(dt);
       game.render(game.ctx || canvas.getContext('2d'));
+      controller?.draw();
 
       playTimeAccum += dt;
       if (playTimeAccum >= 10) {
@@ -99,6 +105,7 @@ export default function GameCanvas({ onExit }) {
     animFrameRef.current = requestAnimationFrame(loop);
 
     return () => {
+      controller?.destroy();
       canvas.removeEventListener('touchstart', handleInteraction);
       canvas.removeEventListener('click', handleInteraction);
       canvas.removeEventListener('keydown', handleInteraction);
@@ -116,7 +123,7 @@ export default function GameCanvas({ onExit }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div style={{
+    <div className={DECK ? 'deck-defense' : undefined} style={{
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -138,6 +145,7 @@ export default function GameCanvas({ onExit }) {
           WebkitTouchCallout: 'none',
         }}
       />
+      {DECK && <div ref={hintRef} className="deck-hint" />}
     </div>
   );
 }

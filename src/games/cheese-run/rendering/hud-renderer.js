@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { DECK } from '../../../shared/gamepad.js';
 import { getCurrentWeapon } from '../systems/player-system.js';
 import { box, button, contains, disc, label, touch, wedge } from './ui.js';
 
@@ -55,7 +56,7 @@ export function renderHUD(ctx, game, locked, bonus = false) {
   if (ratio > 0) box(ctx, 596, 36, ratio * 94, 6, 3, p.dashCooldown ? '#609bad' : '#71ffea');
   if (!touch) {
     box(ctx, ...pauseRect, 14, ink);
-    label(ctx, 'P   Ⅱ', 757, 31, 14);
+    label(ctx, DECK ? 'Start  Ⅱ' : 'P   Ⅱ', 757, 31, 14);
   }
 
   if (!bonus) {
@@ -64,8 +65,9 @@ export function renderHUD(ctx, game, locked, bonus = false) {
     if (p.y - game.camera.y > 505 && Math.abs(p.x - game.camera.x - 400) < 155) ctx.globalAlpha = .2;
     box(ctx, 277, 538, 246, 51, 17, ink);
     label(ctx, `${weapon.name}${p.mod ? '  /  ' + p.mod : ''}`, 400, 554, 15, '#ffe6a4');
-    const mode = p.autoFire ? 'AUTO' : touch ? 'SHOOT' : 'Z  SHOOT';
-    label(ctx, `${mode}${p.weapons.length > 1 ? (touch ? '    •    SWAP' : '    •    Q / E  SWAP') : ''}`,
+    const mode = p.autoFire ? 'AUTO' : DECK ? 'X  SHOOT' : touch ? 'SHOOT' : 'Z  SHOOT';
+    const swap = DECK ? 'Y  SWAP' : touch ? 'SWAP' : 'Q / E  SWAP';
+    label(ctx, `${mode}${p.weapons.length > 1 ? '    •    ' + swap : ''}`,
       400, 575, 12, p.autoFire ? '#8cf3cb' : '#d7d3ed');
     ctx.restore();
     const target = locked && boss?.alive ? boss : level.goal;
@@ -78,7 +80,9 @@ export function renderHUD(ctx, game, locked, bonus = false) {
         locked ? '#ff958a' : '#ffe580');
     }
     if (game.currentLevelIdx === 0 && game.levelTime < 9) {
-      const hints = touch
+      const hints = DECK
+        ? ['D-pad or left stick to move', 'Hold A for height • Jump twice', 'B to dodge • RB for auto-fire']
+        : touch
         ? ['Hold Jump for height', 'Jump again in the air', 'Dash through danger']
         : ['Move with A / D or arrows', 'Hold Space • Jump twice', 'C / Shift to dodge • F for auto-fire'];
       const hint = hints[Math.floor(game.levelTime / 3)];
@@ -101,14 +105,16 @@ export function renderPause(ctx, game) {
   ctx.save();
   card(ctx);
   label(ctx, 'Paused', 400, 185, 35, '#ffe087');
-  label(ctx, touch ? 'Hold Jump for height. Tap again to double jump.' : 'A / D to move  •  Hold Space for height',
+  label(ctx, DECK ? 'D-pad / L  Move   •   A  Jump twice   •   B  Dash' :
+    touch ? 'Hold Jump for height. Tap again to double jump.' : 'A / D to move  •  Hold Space for height',
     400, 233, 15);
-  label(ctx, touch ? 'Kick off walls or dash through danger.' : 'Jump twice, kick off walls or dodge with C.',
+  label(ctx, DECK ? 'X  Shoot   •   Y  Swap   •   RB  Auto-fire' :
+    touch ? 'Kick off walls or dash through danger.' : 'Jump twice, kick off walls or dodge with C.',
     400, 260, 15, '#cdcee8');
   const m = game.input.getMouse();
-  button(ctx, pauseButtons.resume, touch ? 'Keep playing' : 'Resume   P', m, '#ffd976', 20);
-  button(ctx, pauseButtons.auto, `Auto-fire: ${game.autoFire ? 'On' : 'Off'}`, m, game.autoFire ? '#81e8c5' : null);
-  button(ctx, pauseButtons.map, 'World map', m);
+  button(ctx, pauseButtons.resume, DECK ? 'A / Start   Resume' : touch ? 'Keep playing' : 'Resume   P', m, '#ffd976', 20);
+  button(ctx, pauseButtons.auto, `${DECK ? 'RB  Auto' : 'Auto-fire'}: ${game.autoFire ? 'On' : 'Off'}`, m, game.autoFire ? '#81e8c5' : null);
+  button(ctx, pauseButtons.map, DECK ? 'B  World map' : 'World map', m);
   ctx.restore();
 }
 
@@ -135,6 +141,6 @@ export function renderLevelComplete(ctx, game) {
   const unlock = config.weapons[game.lastWeaponUnlock];
   label(ctx, unlock ? `Unlocked: ${unlock.name}` : `${game.player.catsDefeated} cats defeated   •   ${game.levelTime.toFixed(1)}s`,
     400, 327, 16, unlock ? '#ffcd61' : '#c4c9e6');
-  button(ctx, [269, 366, 262, 54], touch ? 'Back to map' : 'Back to map   ↵', game.input.getMouse(), '#ffd976', 18);
+  button(ctx, [269, 366, 262, 54], DECK ? 'A   Back to map' : touch ? 'Back to map' : 'Back to map   ↵', game.input.getMouse(), '#ffd976', 18);
   ctx.restore();
 }

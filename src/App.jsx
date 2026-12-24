@@ -1,4 +1,4 @@
-import { useState, useCallback, lazy, Suspense } from 'react';
+import { Fragment, useState, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { AchievementProvider } from './context/AchievementContext';
@@ -9,6 +9,10 @@ import Profile from './pages/Profile';
 import Achievements from './pages/Achievements';
 import Settings from './pages/Settings';
 import ProfileSelect from './pages/ProfileSelect';
+import DeckMenu from './components/DeckMenu';
+import { DECK } from './shared/gamepad';
+
+const Menu = DECK ? DeckMenu : Fragment;
 
 // Lazy load game canvases
 const TowerDefense = lazy(() => import('./games/tower-defense/GameCanvas'));
@@ -37,7 +41,7 @@ function ArcadeShell() {
   // The first visit opens directly into the room. Existing signed-out players
   // still choose their profile before anything can change their progress.
   if (!hasActiveProfile() && (pathname !== '/' || listProfiles().length)) {
-    return <ProfileSelect />;
+    return <Menu><ProfileSelect /></Menu>;
   }
 
   // If a game is active, show only the game canvas
@@ -60,10 +64,10 @@ function ArcadeShell() {
     );
   }
 
-  if (pathname === '/') return <Home onPlayGame={handlePlayGame} />;
+  if (pathname === '/') return <Menu><Home onPlayGame={handlePlayGame} /></Menu>;
 
   return (
-    <div className="room-overlay">
+    <Menu><div className="room-overlay">
       <main className="room-panel">
         <Link className="room-back" to="/">‹ Arcade</Link>
         <Routes>
@@ -72,7 +76,7 @@ function ArcadeShell() {
           <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>
-    </div>
+    </div></Menu>
   );
 }
 
@@ -85,7 +89,7 @@ export default function App() {
           <AchievementToast />
           {/* Mounted at the app root so it overlays everything — including
               game canvases — on any touch device in portrait orientation. */}
-          <RotatePrompt />
+          {!DECK && <RotatePrompt />}
         </BrowserRouter>
       </AchievementProvider>
     </PlayerProvider>

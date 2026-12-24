@@ -4,3 +4,5 @@ dist/
 *.log
 .env
 .env.local
+deck/web/
+deck/release/

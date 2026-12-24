@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { generateAvatarDataURL } from '../shared/sprite-factory';
+import NameInput from '../components/NameInput';
 
 const AVATAR_COUNT = 8;
 const MAX_PROFILES = 6;
@@ -61,9 +62,9 @@ export default function ProfileSelect() {
             {/* Name input */}
             <div style={styles.inputGroup}>
               <label style={styles.inputLabel}>Player Name</label>
-              <input
+              <NameInput
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
+                onValue={setNameInput}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
                 style={styles.nameInput}
                 placeholder="Enter name..."
@@ -106,6 +107,7 @@ export default function ProfileSelect() {
               </button>
               <button
                 style={{ ...styles.btn, ...styles.btnGhost }}
+                data-deck-back
                 onClick={() => { setCreating(false); setNameInput(''); }}
               >
                 Cancel
@@ -137,7 +139,7 @@ export default function ProfileSelect() {
           {profiles.map((p) => (
             <div key={p.id} style={styles.profileCard}>
               {confirmDelete === p.id ? (
-                <div style={styles.confirmOverlay}>
+                <div style={styles.confirmOverlay} data-deck-confirm>
                   <p style={styles.confirmText}>Delete this profile?</p>
                   <p style={styles.confirmWarn}>All progress will be lost.</p>
                   <div style={styles.confirmActions}>
@@ -149,6 +151,7 @@ export default function ProfileSelect() {
                     </button>
                     <button
                       style={{ ...styles.btn, ...styles.btnGhost, fontSize: 12, padding: '6px 14px' }}
+                      data-deck-back
                       onClick={() => setConfirmDelete(null)}
                     >
                       Cancel

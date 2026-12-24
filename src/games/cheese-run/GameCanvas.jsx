@@ -4,6 +4,8 @@ import { usePlayer } from '../../context/PlayerContext.jsx';
 import { useAchievements } from '../../context/AchievementContext.jsx';
 import { resumeAudio, playSFX, playNote, getMasterVolume, getSFXVolume, getMusicVolume } from '../../shared/audio-engine.js';
 import TouchControls from '../../components/TouchControls.jsx';
+import { connectPad, DECK } from '../../shared/gamepad.js';
+import { updateCheesePad } from './gamepad.js';
 
 // Stable layouts keep a held thumb down through profile/score re-renders.
 const Pad = memo(TouchControls);
@@ -117,13 +119,14 @@ export default function GameCanvas({ onExit }) {
 
     let playTimeAccum = 0;
     let lastLayout = null;
-    const hide = () => {
-      if (!document.hidden) return;
+    const suspend = () => {
       game.pause();
       game.input.enable();
       lastTimeRef.current = null;
     };
-    document.addEventListener('visibilitychange', hide);
+    const hide = () => { if (document.hidden) suspend(); };
+    const controller = DECK ? connectPad(suspend) : null;
+    if (!DECK) document.addEventListener('visibilitychange', hide);
 
     function loop(timestamp) {
       if (!lastTimeRef.current) lastTimeRef.current = timestamp;
@@ -131,9 +134,12 @@ export default function GameCanvas({ onExit }) {
       lastTimeRef.current = timestamp;
 
       try {
+        const controls = controller?.poll(timestamp,
+          game.state === 'hideout' && game.hideout.shop ? 'shop' : game.state);
+        if (controls) updateCheesePad(game, controls);
         game.update(dt);
         game.render(game.ctx || canvas.getContext('2d'));
-        const nextLayout = game.state === 'bonus' ? pad :
+        const nextLayout = DECK ? null : game.state === 'bonus' ? pad :
           game.state === 'playing' ? (game.player.weapons.length > 1 ? fullPad : shootPad) : null;
         if (lastLayout !== nextLayout) {
           setLayout(nextLayout);
@@ -165,6 +171,7 @@ export default function GameCanvas({ onExit }) {
 
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      controller?.destroy();
       if (gameRef.current) {
         gameRef.current.destroy();
         gameRef.current = null;

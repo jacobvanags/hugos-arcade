@@ -1,4 +1,6 @@
-export const touch = typeof window !== 'undefined' &&
+import { DECK } from '../../../shared/gamepad.js';
+
+export const touch = !DECK && typeof window !== 'undefined' &&
   ('ontouchstart' in window || window.navigator?.maxTouchPoints > 0);
 
 export function box(ctx, x, y, w, h, r, color, border) {

@@ -2,6 +2,7 @@
  * Hero selection grid + selected hero info panel with ability controls.
  */
 import { config } from '../config.js';
+import { DECK } from '../../../shared/gamepad.js';
 import { drawText, roundedRect, progressBar } from '../../../shared/canvas-utils.js';
 import { HERO_TYPES, HERO_ORDER } from '../data/hero-defs.js';
 
@@ -231,7 +232,7 @@ export function renderSelectedHeroInfo(ctx, gs) {
     1
   );
   drawText(ctx,
-    h.abilityActive ? 'ACTIVE!' : canActivate ? 'ACTIVATE [Q]' : 'COOLDOWN',
+    h.abilityActive ? 'ACTIVE!' : canActivate ? (DECK ? 'Y  ACTIVATE' : 'ACTIVATE [Q]') : 'COOLDOWN',
     sb.x + sb.w / 2, y + 13, {
       color: h.abilityActive ? '#ffd700' : canActivate ? '#00ff88' : '#555',
       font: 'bold 10px monospace',
@@ -245,7 +246,7 @@ export function renderSelectedHeroInfo(ctx, gs) {
   gs._heroTargetBtnY = y;
   roundedRect(ctx, sb.x + 10, y, sb.w - 20, 24, 4,
     'rgba(255,255,255,0.03)', 'rgba(255,255,255,0.08)', 1);
-  drawText(ctx, `Target: ${h.targetingMode} [T]`, sb.x + sb.w / 2, y + 12, {
+  drawText(ctx, `Target: ${h.targetingMode}${DECK ? '' : ' [T]'}`, sb.x + sb.w / 2, y + 12, {
     color: '#8892b0',
     font: '10px monospace',
     align: 'center',
@@ -258,7 +259,7 @@ export function renderSelectedHeroInfo(ctx, gs) {
   const sellValue = Math.floor(h.totalSpent * config.sellRefund);
   roundedRect(ctx, sb.x + 10, y, sb.w - 20, 24, 4,
     'rgba(255,68,68,0.08)', 'rgba(255,68,68,0.2)', 1);
-  drawText(ctx, `Sell ($${sellValue}) [S]`, sb.x + sb.w / 2, y + 12, {
+  drawText(ctx, `Sell ($${sellValue})${DECK ? '' : ' [S]'}`, sb.x + sb.w / 2, y + 12, {
     color: '#ff4444',
     font: '10px monospace',
     align: 'center',

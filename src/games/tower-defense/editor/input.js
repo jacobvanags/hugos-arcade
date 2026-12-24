@@ -57,7 +57,9 @@ export function createEditorInput(canvas, s, act) {
     event.preventDefault();
     canvas.focus?.({ preventScroll: true });
     pointer = event.pointerId;
-    canvas.setPointerCapture?.(pointer);
+    // Gamepad gestures already target the canvas; capture only exists for
+    // hardware pointer IDs (Chromium throws NotFoundError for synthetic IDs).
+    if (event.isTrusted) canvas.setPointerCapture?.(pointer);
     s.notice = null;
     s.mouse = null;
     if (hit) {

@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { DECK } from '../../../shared/gamepad.js';
 import { mapNodes, mapPaths, mapRegions } from '../data/map-data.js';
 import { box, button, contains, disc, label, touch, wedge } from './ui.js';
 import { renderPlayer } from './player-renderer.js';
@@ -194,11 +195,12 @@ export function renderWorldMap(ctx, game, t) {
   ctx.restore();
 
   box(ctx, 0, 0, 800, 65, 0, '#16192e');
-  button(ctx, actions.exit, touch ? '‹  Arcade' : '‹  Esc', pointer);
+  button(ctx, actions.exit, DECK ? 'B  Arcade' : touch ? '‹  Arcade' : '‹  Esc', pointer);
   wedge(ctx, 145, 32, 1.08);
   label(ctx, home.cheese, 167, 33, 18, '#ffe68f', 'left');
   label(ctx, 'CHEESE RUN', 383, 35, 32, '#9a4e37', 'center', 1000);
   label(ctx, 'CHEESE RUN', 383, 31, 32, '#ffe480', 'center', 1000);
+  if (DECK) label(ctx, 'LB', 529, 34, 14, '#ffe480');
   modes.forEach((k, i) => button(ctx, modeRect(i), config.difficulties[k].label, pointer,
     difficulty === k ? config.difficulties[k].color : null, 13));
 
@@ -210,13 +212,13 @@ export function renderWorldMap(ctx, game, t) {
   disc(ctx, hx + 38, hy + 34, 9, '#ffde83');
   disc(ctx, hx + 48, hy + 51, 3, '#fff9b3');
   label(ctx, 'Hideout', hx + 77, hy + 29, 22, '#ffeebb', 'left');
-  label(ctx, touch ? 'Visit & shop  ›' : 'H   Visit & shop', hx + 78, hy + 53, 14, '#ffd69d', 'left');
+  label(ctx, DECK ? 'Y   Visit & shop' : touch ? 'Visit & shop  ›' : 'H   Visit & shop', hx + 78, hy + 53, 14, '#ffd69d', 'left');
 
   box(ctx, 12, 504, 776, 88, 21, '#16192ef5', '#414463');
   label(ctx, `${config.worlds[selected.world].name}   /   ${selected.type === 'secret' ? 'Secret' : 'Level ' + (selected.levelIdx + 1)}`,
     35, 530, 14, colors[selected.world], 'left');
   label(ctx, selected.name, 34, 560, 25, '#fff5db', 'left');
-  button(ctx, actions.auto, `${touch ? '' : 'F  '}Auto: ${game.autoFire ? 'On' : 'Off'}`, pointer, game.autoFire ? '#9fe7ce' : null, 15);
-  button(ctx, actions.play, touch ? 'Play  ▶' : 'Play   ↵', pointer, '#ffd45f', 22);
+  button(ctx, actions.auto, `${DECK ? 'RB  ' : touch ? '' : 'F  '}Auto: ${game.autoFire ? 'On' : 'Off'}`, pointer, game.autoFire ? '#9fe7ce' : null, 15);
+  button(ctx, actions.play, DECK ? 'A   Play' : touch ? 'Play  ▶' : 'Play   ↵', pointer, '#ffd45f', 22);
   ctx.restore();
 }

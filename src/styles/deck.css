@@ -1,0 +1,75 @@
+.deck-menu :is(button, a, input):focus {
+  outline: 3px solid #ffef83 !important;
+  outline-offset: 4px;
+  opacity: 1 !important;
+  scroll-margin: 12px;
+}
+.deck-menu .machine:focus .machine-front {
+  transform: translateY(-1%) scale(1.012);
+  filter: drop-shadow(0 0 18px var(--light));
+}
+.deck-menu .room-tools { gap: 14px; }
+.deck-menu .room-player { margin-right: auto; }
+.deck-menu .room-tools .deck-quit { padding: 0 14px; }
+.deck-menu > :first-child:not(.arcade, .room-overlay) {
+  overflow-y: auto;
+  padding: 20px 0 60px;
+  align-items: safe center !important;
+}
+.deck-menu > :first-child:not(.arcade, .room-overlay) button:focus {
+  outline-offset: -3px;
+}
+.deck-hint {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  white-space: nowrap;
+  padding: 7px 16px;
+  border-radius: 10px;
+  background: #100e27f2;
+  color: #fff2ac;
+  font: 700 clamp(12px, 1.3vw, 16px) / 1.3 'Inter', sans-serif;
+  pointer-events: none;
+}
+.deck-menu .room-hint, .deck-menu .arcade ~ .deck-hint .page-hint,
+.deck-menu [data-launch] ~ .deck-hint { display: none; }
+.deck-menu .arcade ~ .deck-hint .room-hint { display: inline; }
+.deck-keyboard {
+  margin: auto;
+  padding: 24px;
+  background: #14142b;
+  color: #fff;
+  border: 2px solid #574878;
+  border-radius: 18px;
+}
+.deck-keyboard::backdrop { background: #050314db; }
+.deck-keyboard output { font-size: 23px; }
+.deck-keyboard > div {
+  display: grid;
+  margin-top: 24px;
+  grid-template-columns: repeat(8, 76px);
+  gap: 14px;
+}
+.deck-keyboard button {
+  background: #353155;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 0;
+  font: 700 18px 'Inter', sans-serif;
+}
+.deck-keyboard button:hover, .deck-keyboard button:focus { background: #5b5083; }
+.deck-keyboard button:last-child { color: #ffef83; }
+.deck-defense { flex-direction: column; }
+.deck-defense canvas[data-deck-pointer] { cursor: none !important; }
+.deck-defense canvas {
+  width: min(100vw, calc((100dvh - 40px) * 10 / 7));
+  aspect-ratio: 10 / 7;
+}
+.deck-defense .deck-hint {
+  position: static;
+  transform: none;
+  height: 40px;
+  line-height: 26px;
+}

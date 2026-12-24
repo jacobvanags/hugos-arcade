@@ -6,10 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:deck": "vite build --mode deck --outDir deck/web && node deck/licenses.cjs",
+    "package:deck": "npm run build:deck && npm --prefix deck run package",
+    "test": "node --test src/shared/gamepad.test.js src/games/cheese-run/cheese-run.test.mjs src/games/tower-defense/tests/*.test.js",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource/bungee": "^5.3.1",
     "@fontsource/silkscreen": "^5.3.1",
     "react": "^19.2.0",

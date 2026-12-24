@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlayer } from '../context/PlayerContext';
 import { games } from '../games/registry';
+import { DECK } from '../shared/gamepad';
 import { generateAvatarDataURL } from '../shared/sprite-factory';
 import { playSFX, resumeAudio, setMasterVolume, setMusicVolume, setSFXVolume } from '../shared/audio-engine';
 import Cabinet from '../components/arcade/Cabinet';
@@ -72,6 +73,11 @@ export default function Home({ onPlayGame }) {
             <circle cx="12" cy="12" r="3.4" />
           </svg>
         </button>
+        {DECK && (
+          <button className="deck-quit" disabled={!!launching} onClick={() => window.close()}>
+            Exit app
+          </button>
+        )}
       </nav>
     </main>
   );

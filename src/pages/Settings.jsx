@@ -159,13 +159,13 @@ export default function Settings() {
             Reset Profile & Data
           </button>
         ) : (
-          <div style={styles.confirmRow}>
+          <div style={styles.confirmRow} data-deck-confirm>
             <p style={{ color: '#ff4444', fontSize: 13, marginBottom: 12 }}>
               This will delete all your profile data, scores, and achievements. This cannot be undone.
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-danger" onClick={handleReset}>Yes, Reset Everything</button>
-              <button className="btn btn-ghost" onClick={() => setShowResetConfirm(false)}>Cancel</button>
+              <button className="btn btn-ghost" data-deck-back onClick={() => setShowResetConfirm(false)}>Cancel</button>
             </div>
           </div>
         )}

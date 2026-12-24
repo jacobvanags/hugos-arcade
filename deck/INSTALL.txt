@@ -1,0 +1,43 @@
+HUGO'S ARCADE  |  Steam Deck
+
+One-time setup
+1. On the Deck, press Steam > Power > Switch to Desktop.
+2. Copy HugosArcade-x86_64.AppImage to /home/deck/Games/HugosArcade/
+   using Dolphin (the folder icon). Create the folders if needed.
+   Copy artwork/ beside it if you'd like custom library pictures.
+   Keep the app there. Don't add a shortcut to a removable drive.
+3. Right-click the AppImage > Properties > Permissions.
+   Check "Is executable" (or "Allow executing file as program") and OK.
+4. Right-click the AppImage > Add to Steam. If missing, open Steam,
+   Games > Add a Non-Steam Game > Browse, select All Files, then the
+   AppImage. Rename its shortcut to Hugo's Arcade in Properties.
+5. Leave "Force the use of a specific Steam Play compatibility tool"
+   OFF. This is a Linux app, not a Windows game.
+6. Return to Gaming Mode > Library > Non-Steam > Hugo's Arcade.
+   Use the Gamepad template in Controller Settings. Launch and press
+   a button to wake the controller. No browser or network is required.
+
+Controls
+Room: D-pad or left stick moves, A selects, up reaches the top bar.
+      Select Exit app to return to Steam.
+Menus: A selects, B goes back, right stick or LB/RB scrolls.
+Cheese Run: Move with D-pad or left stick. A jumps (hold for height,
+      tap twice for double jump), X shoots, B dashes, Y swaps weapons,
+      RB toggles auto-fire, Start pauses. On the map Y opens the
+      hideout, LB changes difficulty and B returns to the arcade.
+Robot Defense: Left stick aims, right stick fine-tunes. A or RT clicks;
+      hold while moving to draw in the editor. LB/RB scroll, X sends
+      waves, Y activates an ability, Start pauses and B cancels/backs out.
+
+Optional Steam artwork (Desktop Mode)
+In the Steam library grid, right-click the tile > Manage > Set custom
+artwork. Use Cover.jpg for portrait tiles and Wide.jpg for the wide tile.
+On the game's library page, right-click the header for custom background
+(Hero.jpg) and logo (Logo.png). In shortcut Properties, click the small
+icon next to the name to choose Icon.png.
+
+Saves and updates
+The Deck saves separately from the iPad under ~/.config/hugos-arcade/
+by default. No Steam Cloud or automatic updates. Quit the app before
+replacing the AppImage with a new one in the same folder. Recheck the
+executable permission. Do not delete the configuration folder.

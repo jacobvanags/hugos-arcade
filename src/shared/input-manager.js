@@ -11,6 +11,7 @@
  */
 export function createInputManager(target = window) {
   const keys = {};
+  let gamepadKeys = [];
   const justPressed = {};
   const justReleased = {};
   const mouse = { x: 0, y: 0, down: false, clicked: false, rightDown: false, wheelDeltaY: 0 };
@@ -206,6 +207,7 @@ export function createInputManager(target = window) {
 
   /** Clears all tracked key/mouse state so nothing is "stuck" */
   function clearAllState() {
+    gamepadKeys = [];
     for (const code in keys) delete keys[code];
     for (const code in justPressed) delete justPressed[code];
     for (const code in justReleased) delete justReleased[code];
@@ -250,7 +252,21 @@ export function createInputManager(target = window) {
      * @returns {boolean}
      */
     isDown(code) {
-      return !!keys[code];
+      return !!keys[code] || gamepadKeys.includes(code);
+    },
+
+    // Kept separate so releasing a stick never releases a real keyboard key.
+    // Pulses (including menu repeats) expire at the next simulation step.
+    setGamepadKeys(held, pulses = []) {
+      if (!enabled) return;
+      for (const code of gamepadKeys) {
+        if (!held.includes(code) && !keys[code]) justReleased[code] = true;
+      }
+      for (const code of held) {
+        if (!gamepadKeys.includes(code) && !keys[code]) justPressed[code] = true;
+      }
+      for (const code of pulses) justPressed[code] = true;
+      gamepadKeys = held;
     },
 
     /**

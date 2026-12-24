@@ -1,0 +1,37 @@
+# Steam Deck build
+
+The web and Deck apps use the same game sources. `vite build --mode deck`
+opts in to controller support, the on-screen name keyboard and the Exit app
+control. Electron serves a local `arcade://local/` origin from its packaged
+files. No server, Steamworks account, or network connection is needed to play.
+
+From the repository root, use Node 22.12+ and npm:
+
+```sh
+npm ci
+npm ci --prefix deck
+npm test
+npm run package:deck
+npm --prefix deck test
+```
+
+The last test opens a desktop Electron window and exercises the renderer
+offline with a simulated standard gamepad and temporary profile. The browser
+build does not require the `deck/` dependency install.
+
+Distribute `deck/release/HugosArcade-x86_64.AppImage` with `INSTALL.txt`
+and optionally `artwork/`. Only the AppImage is required to run. It is
+unsigned and is not published automatically. Keep the application ID,
+profile directory and renderer origin stable across updates.
+
+## Optional x86-64 Linux payload test
+
+```sh
+docker build --platform linux/amd64 -t hugos-arcade-smoke:local deck/test
+docker run --rm --network none --platform linux/amd64 \
+  -v "$PWD/deck/release:/build:ro" hugos-arcade-smoke:local
+```
+
+The container extracts the **built** filesystem without FUSE, runs `AppRun`
+as a non-root user in Xvfb, checks for a rendered arcade room and clicks
+Exit app. It does not test AppImage mounting or Steam Input hardware.

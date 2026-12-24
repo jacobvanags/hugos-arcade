@@ -1,5 +1,6 @@
 import { renderPlayer } from './player-renderer.js';
 import { touch } from './ui.js';
+import { DECK } from '../../../shared/gamepad.js';
 import { itemStatus, secretHint } from '../systems/hideout-system.js';
 import {
   shelves, chestReward, stations, contains, backButton,
@@ -427,8 +428,8 @@ function renderRoom(c, game) {
     const rect = stationButton(i);
     button(c, rect, label, room.station === i, contains(rect, mouse) || contains(stations[i], mouse));
   });
-  text(c, 'Tap a spot to visit', 656, touch ? 565 : 552, 17, cream);
-  if (!touch) text(c, '← →  Move   ·   Enter  Use', 656, 576, 16, gold, 248);
+  text(c, DECK ? 'A  Use   ·   B  Map' : 'Tap a spot to visit', 656, touch ? 565 : 552, 17, cream);
+  if (!touch) text(c, DECK ? '← →  Move' : '← →  Move   ·   Enter  Use', 656, 576, 16, gold, 248);
 }
 
 function modArt(c, id) {
@@ -559,7 +560,8 @@ function renderShop(c, game) {
   if (room.messageTime > 0) {
     text(c, room.message, 400, 558, 22, gold);
   } else {
-    text(c, touch ? 'Tap an item to try it on or see what it does.' :
+    text(c, DECK ? '↑ ↓  Category       ← →  Item       A  Select       B  Room' :
+      touch ? 'Tap an item to try it on or see what it does.' :
       '↑ ↓  Category       ← →  Item       Enter  Select       Esc  Room', 400, 558, 17, cream, 740);
   }
 }
