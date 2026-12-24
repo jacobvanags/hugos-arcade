@@ -1,1317 +1,433 @@
 /**
- * Renders towers — detailed robot sprites with visual variation and upgrade tiers.
+ * Miniature machines: fixed foundations, swivelling turrets, articulated
+ * hardpoints. Local +X is the firing direction, as in the simulation.
  */
 import { config } from '../config.js';
 import { TOWER_TYPES } from '../data/tower-defs.js';
-import { withContext, panelLine, rivet, bodyShading, aura } from '../../../shared/canvas-utils.js';
+import { roundedRect } from '../../../shared/canvas-utils.js';
+import { isHacked } from '../systems/tower-combos.js';
 
-/** Analyze upgrade state for visual tier info. */
-function getVisualTier(tower) {
-  const u = tower.upgrades;
-  let mainPath = 0, subPath = -1;
-  let mainTier = u[0], subTier = 0;
-  for (let i = 1; i < 3; i++) {
-    if (u[i] > mainTier) {
-      subPath = mainPath; subTier = u[mainPath];
-      mainPath = i; mainTier = u[i];
-    } else if (u[i] > subTier) {
-      subPath = i; subTier = u[i];
-    }
-  }
-  return { mainPath, mainTier, subPath, subTier };
+const TAU = Math.PI * 2;
+const INK = '#090f20';
+const STEEL = '#667997';
+const LIGHT = '#deecff';
+const MINT = '#63ffbd';
+const SIDES = [-1, 1];
+
+function disc(ctx, x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
 }
 
-/** Get path accent color for a tower. */
-function getAccentColor(tower, pathIndex) {
-  const def = TOWER_TYPES[tower.type];
-  if (def.pathAccentColors && pathIndex >= 0) return def.pathAccentColors[pathIndex];
-  return tower.color;
+function arc(ctx, x, y, r, color, width, start = 0, end = TAU) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.arc(x, y, r, start, end);
+  ctx.stroke();
+}
+
+function line(ctx, color, width, ...points) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.stroke();
+}
+
+function plate(ctx, color, ...points) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function glow(ctx, x, y, radius, color) {
+  const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  light.addColorStop(0, color);
+  light.addColorStop(1, `${color}00`);
+  disc(ctx, x, y, radius, light);
+}
+
+function lens(ctx, x, y, r, color) {
+  disc(ctx, x, y, r + 0.85, INK);
+  disc(ctx, x, y, r, color);
+  disc(ctx, x - r * 0.22, y - r * 0.27, r * 0.51, '#ffffff');
+}
+
+function drawLinks(ctx, gs, time) {
+  for (const { from, to, relay } of gs.droneLinks || []) {
+    if (isHacked(from, gs) || isHacked(to, gs)) continue;
+    const selected = gs.selectedTower === from || gs.selectedTower === to;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const phase = (time * (relay ? 0.85 : 1.3) + from.col * 0.19) % 1;
+    ctx.globalAlpha = selected ? 0.95 : relay ? 0.68 : 0.26;
+    if (relay) line(ctx, '#073640', 3.6, from.x, from.y, to.x, to.y);
+    line(ctx, relay ? MINT : '#67eade', relay ? 1.6 : 1, from.x, from.y, to.x, to.y);
+    disc(ctx, from.x + dx * phase, from.y + dy * phase, relay ? 2 : 1.35, '#defffa');
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBase(ctx, art, tower) {
+  const { tier, accent, color, time, path, side, deploy } = art;
+  const r = tier >= 3 ? 9.3 : 8.4;
+  if (tier === 5) glow(ctx, 0, 0, 17 + Math.sin(time * 3), accent);
+  disc(ctx, 0, 1.6, r + 0.7, '#030716c9');
+  disc(ctx, 0, 0, r, INK);
+  arc(ctx, 0, 0, r - 0.7, '#475671', 1.2);
+  arc(ctx, 0, 0, r - 0.7, '#a6bfde', 1, 3.25, 5.35);
+  // Fixed retaining shoes. Successive upgrades add a striped bus, side
+  // fairings, a second deck, travelling capacitors and a split halo.
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(TAU / 4);
+    plate(ctx, '#25334d', -3, -6, -2, -r, 2, -r, 3, -6);
+    line(ctx, tier ? accent : color, 1.4, -1.8, -r + 0.8, 1.8, -r + 0.8);
+    if (tier >= 3) {
+      line(ctx, STEEL, 2.2, 4, -6.5, 6.5, -4);
+      disc(ctx, 5.2, -5.2, 0.85, side || LIGHT);
+    }
+    if (tier >= 4) {
+      const a = time * 1.45;
+      arc(ctx, 0, 0, r + 0.8, accent, 1.25, a, a + (tier === 5 ? 1 : 0.35));
+      disc(ctx, Math.cos(a) * (r + 0.8), Math.sin(a) * (r + 0.8), 0.85, '#ffffff');
+    }
+  }
+  if (deploy > 0) arc(ctx, 0, 0, 10 + 9 * (1 - deploy), accent, 2 * deploy);
+  if (tower.buffed) arc(ctx, 0, 0, 10, '#70ffc899', 1);
+  if (tower.abilityActive) arc(ctx, 0, 0, 11 + Math.sin(time * 6), '#ffe082', 1.6);
+  // The three paths fit different kits: swept blades, reinforced pods,
+  // or scanning optics. Cross-paths add their own inset enamel.
+  ctx.rotate(tower.angle || 0);
+  for (const s of SIDES) {
+    ctx.save();
+    ctx.scale(1, s);
+    ctx.translate(0, deploy * 2);
+    if (tier >= 2 && path === 0) {
+      plate(ctx, accent, -9, 7.8, -4, 3, 6, 4.5, 2, 6);
+      line(ctx, LIGHT, 0.8, -7.8, 7.3, -2, 5.6);
+    } else if (tier >= 2 && path === 1) {
+      roundedRect(ctx, -6, 4.2, 10, 3.8, 1.3, accent, INK, 0.7);
+      for (let j = 0; j < 3; j++) line(ctx, INK, 0.9, -4 + j * 2, 5, -5 + j * 2, 7);
+    } else if (tier >= 2) {
+      line(ctx, STEEL, 2, -5, 3, -6, 6, 5, 6);
+      lens(ctx, 5, 6, 1.4, accent);
+      arc(ctx, 5, 6, 2.5 + Math.sin(time * 4), accent, 0.7, -0.6, 0.6);
+    }
+    if (side) line(ctx, side, 1.6, -6, 4.2, -3, 6, 0, 6);
+    ctx.restore();
+  }
+}
+
+function muzzle(ctx, x, y, art, strength = 1) {
+  const flash = art.kick * strength;
+  if (flash < 0.12) return;
+  glow(ctx, x, y, 3 + 5 * flash, art.accent);
+  plate(ctx, '#fffadc', x - 1, y - 1.4, x + 8 * flash, y, x - 1, y + 1.4);
+}
+
+function drawBallistic(ctx, art, tower) {
+  const { color, accent, tier, kick, time } = art;
+  const flak = tower.type === 'flak';
+  const barrels = (flak ? 2 : 1) + Number(tier >= 2) + Number(tier >= 5);
+  const active = (tower.shotCount || 0) % barrels;
+  for (let i = 0; i < barrels; i++) {
+    const y = (i - (barrels - 1) / 2) * 2.8;
+    const x = (flak ? 8 : 9.5) + tier * 0.55 - (active === i ? 2.8 * kick : 0);
+    line(ctx, INK, 3.2, 0, y, x, y);
+    line(ctx, LIGHT, 1.8, 0, y - 0.4, x, y - 0.4);
+    line(ctx, color, 1.9, x - 1.6, y - 1.1, x - 1.6, y + 1.1);
+    if (i === active) muzzle(ctx, x, y, art);
+  }
+  if (flak) {
+    roundedRect(ctx, -6, -4.8, 10, 9.6, 2, color, INK);
+    // Feed belt advances as each shell is stripped.
+    for (let j = 0; j < 4; j++) {
+      const y = j * 2.1 - 3.5 + kick;
+      line(ctx, '#ffe68e', 1.25, -5, y, -1.5, y);
+    }
+    line(ctx, INK, 2, 1, -3.8, 1, 3.8);
+  } else {
+    disc(ctx, -1.6, 0, 5.5, INK);
+    disc(ctx, -1.6, 0, 4.6, color);
+    arc(ctx, -1.6, 0, 3.8, LIGHT, 1, time * 2, time * 2 + 1.9);
+    lens(ctx, -1.6, 0, 2.1, accent);
+  }
+}
+
+function drawAccelerator(ctx, art, gauss) {
+  const { tier, kick, color, accent, time } = art;
+  const x = 12 + tier * 0.8 - kick * 3.8;
+  plate(ctx, color, -8, 0, -4, -5, 5, -3.5, 5, 3.5, -4, 5);
+  line(ctx, INK, 5, -5, 0, x, 0);
+  line(ctx, color, 1, 0, 0, x, 0);
+  if (gauss) {
+    for (let i = 0; i < tier + 3; i++) {
+      const cx = 2 + (x - 3) * i / (tier + 3);
+      const h = 2.4 + 0.8 * Math.sin(time * 8 - i);
+      line(ctx, i % 2 ? LIGHT : accent, 1.35, cx, -h, cx, h);
+    }
+    lens(ctx, -3.5, 0, 2.4, accent);
+  } else {
+    for (const s of SIDES) {
+      line(ctx, LIGHT, 1.25, 1, s * 2, x, s * 2);
+      line(ctx, accent, 1.3, x - 2, s * 2, x, s * 3);
+    }
+    roundedRect(ctx, -6, -4.6, 8.5, 3.3, 1, INK);
+    lens(ctx, 1.6, -3, 1.35, '#ff514a');
+  }
+  muzzle(ctx, x, 0, art);
+}
+
+function drawLauncher(ctx, art, tower) {
+  const { tier, color, accent, kick } = art;
+  const missile = tower.type === 'missile';
+  roundedRect(ctx, -7, -6.3, 13, 12.6, 2, '#273348', INK);
+  if (missile) {
+    const count = tier >= 3 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const y = (i - (count - 1) / 2) * 4.2;
+      const firing = (tower.shotCount || 0) % count === i;
+      const x = 6 + tier * 0.45 - (firing ? kick * 4 : 0);
+      roundedRect(ctx, -6.5, y - 2.1, 13, 4.2, 1, color, INK, 0.8);
+      line(ctx, LIGHT, 2.2, -2, y, x, y);
+      plate(ctx, '#ff604c', x - 1, y - 1.7, x + 2.2, y, x - 1, y + 1.7);
+      if (firing && kick > 0.1) glow(ctx, -6, y, 8 * kick, '#ffaf4f');
+    }
+  } else {
+    const x = 7.4 + tier * 0.65 - kick * 4;
+    const r = 3.1 + tier * 0.32;
+    for (const s of SIDES) {
+      line(ctx, color, 3, -5, s * 5.2, 4, s * 5.2);
+      for (let i = 0; i < 3; i++) disc(ctx, -5 + i * 2.7 + kick, s * 5.2, 1, '#ffc466');
+    }
+    line(ctx, STEEL, r * 2, -4, 0, x, 0);
+    line(ctx, LIGHT, 1.1, -3, -r + 1, x, -r + 1);
+    line(ctx, accent, 2.5, -1, -r, -1, r);
+    disc(ctx, x, 0, r + 0.9, '#d6b385');
+    disc(ctx, x, 0, r, INK);
+    disc(ctx, x, 0, 1.2 + kick * 2, '#ff953f');
+    muzzle(ctx, x, 0, art, 1.5);
+  }
+}
+
+// Faceted crystals with a bright spine, used by the cold and beam machines.
+function crystal(ctx, x, length, width, color) {
+  plate(ctx, color, x - length, 0, x, -width, x + length, 0, x, width);
+  plate(ctx, '#ffffffab', x - length, 0, x, -width, x + length, 0, x, -width * 0.24);
+  plate(ctx, '#14205266', x, 0, x + length, 0, x, width);
+}
+
+function drawElemental(ctx, art, type) {
+  const { color, tier, accent, kick, time } = art;
+  const x = 8 + tier * 0.55 - kick * 2.5;
+  line(ctx, STEEL, 4, -2, 0, x, 0);
+  line(ctx, LIGHT, 1, -2, -1, x, -1);
+  if (type === 'cryo') {
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(TAU / 6);
+      crystal(ctx, 4.5, 2.8 + Math.sin(time * 3) * 0.65 + tier * 0.32, 2, color);
+    }
+    lens(ctx, 0, 0, 3, '#9efbff');
+    crystal(ctx, x, 3.2, 2.3, accent);
+  } else if (type === 'venom') {
+    for (const s of SIDES) {
+      const y = s * 3;
+      roundedRect(ctx, -6.8, y - 2.6, 10.5, 5.2, 2.4, '#194439', LIGHT, 0.75);
+      roundedRect(ctx, -6, y - 1.9, 8 - 3 * kick, 3.8, 1.8, color);
+      disc(ctx, -5 + (time * 3 + s + 1) % 6, y - 0.45, 0.9, '#d5ff95');
+      line(ctx, accent, 1.25, 2, y, x, s * 1.6, x + 1, 0);
+    }
+    lens(ctx, x, 0, 1.4, color);
+  } else {
+    disc(ctx, -1, 0, 6.5, '#82311b');
+    const angle = time * 1.8;
+    for (let i = 0; i < 3; i++) {
+      const a = angle + i * TAU / 3;
+      arc(ctx, -1, 0, 5.2, color, 2.7, a, a + 1.6);
+      arc(ctx, -1, 0, 5.9, '#ffe5b4', 0.9, a, a + 1.2);
+    }
+    for (const s of SIDES) line(ctx, accent, 1.7, 4, s * 3, x, s * (2 + kick));
+    lens(ctx, -1, 0, 3, '#ffb54a');
+    glow(ctx, x, 0, 5 + 0.9 * Math.sin(time * 6), '#ff9625');
+    disc(ctx, x, 0, 2, '#fff4ca');
+  }
+  muzzle(ctx, x, 0, art);
+}
+
+function drawField(ctx, art, tesla) {
+  const { time, tier, color, accent, kick } = art;
+  const count = (tesla ? 3 : 4) + (tier >= 3 ? 1 : 0) + (tier >= 5 ? 1 : 0);
+  const radius = 6.3 + 1.4 * kick;
+  arc(ctx, 0, 0, radius, color, 1.2);
+  ctx.rotate(time * (tesla ? 0.95 : -1.2));
+  for (let i = 0; i < count; i++) {
+    ctx.rotate(TAU / count);
+    if (tesla) {
+      line(ctx, '#e69938', 3, 3, 0, radius, 0);
+      line(ctx, '#ffffd9', 1, 1, 0, 4.4, Math.sin(time * 24 + i) * 2, radius, 0);
+      lens(ctx, radius, 0, 1.6, accent);
+    } else {
+      const start = -Math.PI * 0.7 / count;
+      arc(ctx, 0, 0, radius, accent, 2.5, start, -start);
+      disc(ctx, radius, 0, 0.9, '#ffffff');
+    }
+  }
+  glow(ctx, 0, 0, 7 + 6 * kick, color);
+  lens(ctx, 0, 0, 2.6 + kick, color);
+  if (!tesla) arc(ctx, 0, 0, 2 + (time * 5) % 6, '#f4dfff95', 0.9);
+}
+
+function drawOptics(ctx, art, tower) {
+  const { tier, time, color, accent, kick } = art;
+  const ramp = (tower._rampBonus || 0) / (tower.maxRamp || 1);
+  if (tower.type === 'disruptor') {
+    // Parabolic reflector and a telescoping feed.
+    arc(ctx, 4, 0, 7, color, 3.2, 1.9, 4.38);
+    arc(ctx, 4, 0, 6, LIGHT, 1, 1.9, 4.38);
+    line(ctx, STEEL, 1.8, -5, 0, 6, 0);
+    lens(ctx, 6, 0, 2, accent);
+    for (let i = 0; i < 2; i++) {
+      arc(ctx, 3, 0, 5 + ((time * 5 + i * 2.5) % 5), color, 1, -0.5, 0.5);
+    }
+  } else {
+    for (const s of SIDES) {
+      const h = 4 + tier * 0.35 + kick;
+      plate(ctx, color, -8, s * h, -3, s * 1.5, 8, s * 2.8, 2, s * h);
+      line(ctx, LIGHT, 0.9, -6, s * h, 2, s * h, 6, s * 3.4);
+      if (tower.type === 'particle') {
+        line(ctx, accent, 1.7, -5, s * h, -4 + ramp * 7, s * h);
+      }
+    }
+    if (tower.type === 'particle') {
+      crystal(ctx, 0, 7.5, 3 + ramp, accent);
+      glow(ctx, 4, 0, 4 + 7 * ramp, color);
+    } else {
+      lens(ctx, -1, 0, 3.9, color);
+      for (let i = 0; i <= Math.floor(tier / 2); i++) {
+        const x = 3 + i * 2 + 0.6 * Math.sin(time * 5 + i);
+        line(ctx, accent, 1.4, x, -2.8, x, 2.8);
+      }
+    }
+    lens(ctx, 8, 0, 1.7 + kick, color);
+  }
+}
+
+function drawDrone(ctx, art, linked) {
+  const { time, tier, color, accent } = art;
+  ctx.translate(0, Math.sin(time * 3) * 0.85);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(TAU / 4);
+    line(ctx, STEEL, 2, 1, 1, 5, 5);
+    const a = time * 11 * (i % 2 ? 1 : -1);
+    disc(ctx, 5, 5, 2.6, INK);
+    arc(ctx, 5, 5, 2.2, accent, 1, a, a + 4.3);
+    line(ctx, LIGHT, 1, 5 - 1.8 * Math.cos(a), 5 - 1.8 * Math.sin(a),
+      5 + 1.8 * Math.cos(a), 5 + 1.8 * Math.sin(a));
+  }
+  plate(ctx, color, -6, 0, 0, -6, 6, 0, 0, 6);
+  plate(ctx, '#126e61', -5, 0, 0, 2.5, 5, 0, 0, 5);
+  lens(ctx, 0, 0, 2.4 + tier * 0.17, linked ? '#e7fff0' : accent);
+  if (linked) arc(ctx, 0, 0, 4 + (time * 5) % 5, MINT, 0.8);
+}
+
+function drawQuarry(ctx, art) {
+  const { time, tier, color, accent } = art;
+  for (const s of SIDES) {
+    roundedRect(ctx, -6, s * 5 - 1.65, 12, 3.3, 1, '#b87525', INK);
+    for (let i = 0; i < 4; i++) {
+      const x = -5 + ((i * 3 + time * 4) % 11);
+      line(ctx, '#ffe8ae', 1, x, s * 4, x - 1, s * 6);
+    }
+  }
+  ctx.rotate(time * 1.9);
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(TAU / 6);
+    plate(ctx, color, 2, -3, 6.5, -2, 4, 2, 1, 2);
+    line(ctx, LIGHT, 0.8, 3, -2.7, 6.5, -2);
+  }
+  lens(ctx, 0, 0, 2.4 + tier * 0.22, accent);
+  crystal(ctx, 0, 2.7, 1.9, '#ffde67');
+}
+
+function drawHack(ctx, tower, time) {
+  const x = tower.x, y = tower.y;
+  const scan = (time * 19) % 16;
+  disc(ctx, x, y, 10, '#38081ee6');
+  arc(ctx, x, y, 9, '#ff426f', 1.6, time * 4, time * 4 + 4.8);
+  for (const s of SIDES) {
+    line(ctx, '#ffe0e6', 2.2, x - 4, y - s * 4, x + 4, y + s * 4);
+  }
+  line(ctx, '#ff326c', 1.7, x - 9, y - 8 + scan, x + 10, y - 8 + scan);
+  const cy = y < config.gridOffsetY + 26 ? y + 15 : y - 15;
+  roundedRect(ctx, x - 10, cy - 6, 20, 12, 3, '#660f30', '#ff6288', 1);
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff5f5';
+  ctx.fillText(`${Math.ceil(tower.hackedUntil - time)}s`, x, cy + 0.5);
 }
 
 export function renderTowers(ctx, gs) {
-  for (const tower of gs.towers) {
-    const v = tower.visual || {};
-    const tier = getVisualTier(tower);
-    const s = (v.displaySize || tower.size) / 2;
-    const col = v.variedColor || tower.color;
-
-    withContext(ctx, () => {
-      ctx.translate(tower.x, tower.y);
-
-      // --- Tier 5 aura (drawn before rotation, behind everything) ---
-      if (tier.mainTier >= 5) {
-        aura(ctx, s * 2.2, getAccentColor(tower, tier.mainPath), 0.18);
-      }
-
-      // --- Tier 3+ outer glow ring ---
-      if (tier.mainTier >= 3 && tier.mainTier < 5) {
-        ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-        ctx.globalAlpha = 0.12 + 0.04 * Math.sin(Date.now() * 0.002);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 1.3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-
-      // Rotate toward current target
-      if (tower.angle != null) ctx.rotate(tower.angle);
-
-      // Draw base platform
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      ctx.beginPath();
-      ctx.arc(0, 0, config.cellSize * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Draw tower based on type
-      switch (tower.type) {
-        case 'blaster': drawBlaster(ctx, tower, s, col, tier, v); break;
-        case 'railgun': drawRailgun(ctx, tower, s, col, tier, v); break;
-        case 'plasma': drawPlasma(ctx, tower, s, col, tier, v); break;
-        case 'cryo': drawCryo(ctx, tower, s, col, tier, v); break;
-        case 'tesla': drawTesla(ctx, tower, s, col, tier, v); break;
-        case 'support': drawSupport(ctx, tower, s, col, tier, v); break;
-        case 'missile': drawMissile(ctx, tower, s, col, tier, v); break;
-        case 'laser': drawLaser(ctx, tower, s, col, tier, v); break;
-        case 'quarry': drawQuarry(ctx, tower, s, col, tier, v); break;
-        case 'flak': drawFlak(ctx, tower, s, col, tier, v); break;
-        case 'venom': drawVenom(ctx, tower, s, col, tier, v); break;
-        case 'pulse': drawPulse(ctx, tower, s, col, tier, v); break;
-        case 'gauss': drawGauss(ctx, tower, s, col, tier, v); break;
-        case 'mortar': drawMortar(ctx, tower, s, col, tier, v); break;
-        case 'disruptor': drawDisruptor(ctx, tower, s, col, tier, v); break;
-        case 'particle': drawParticle(ctx, tower, s, col, tier, v); break;
-        default: drawDefault(ctx, s, col);
-      }
-
-      // Sub-path accent dot (tier 1+)
-      if (tier.subTier >= 1 && tier.subPath >= 0) {
-        const ac = getAccentColor(tower, tier.subPath);
-        ctx.fillStyle = ac;
-        ctx.globalAlpha = 0.6;
-        ctx.beginPath();
-        ctx.arc(s * 0.4, s * 0.4, tier.subTier >= 2 ? 2 : 1.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-    });
-
-    // Buff indicator (outside withContext since it uses world coords)
-    if (tower.buffed) {
-      ctx.strokeStyle = 'rgba(0,255,136,0.3)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      ctx.arc(tower.x, tower.y, config.cellSize * 0.9, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // Support aura
-    if (tower.type === 'support' && tower.buffRadius) {
-      ctx.strokeStyle = 'rgba(0,255,136,0.08)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(tower.x, tower.y, tower.buffRadius, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Quarry income aura
-    if (tower.type === 'quarry' && tower.income > 0) {
-      ctx.strokeStyle = 'rgba(212,160,23,0.08)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.arc(tower.x, tower.y, tower.range || 80, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // Ability-active glow
-    if (tower.abilityActive) {
-      const pulse = 0.3 + 0.15 * Math.sin(Date.now() * 0.006);
-      ctx.strokeStyle = `rgba(255,215,0,${pulse})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(tower.x, tower.y, config.cellSize * 1.2, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Pulse emitter range indicator
-    if (tower.type === 'pulse') {
-      const range = tower.effectiveRange || tower.range;
-      ctx.strokeStyle = 'rgba(170,68,255,0.06)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(tower.x, tower.y, range, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  // Render phantom towers (Bullet Hell ability)
-  if (gs.phantomTowers) {
-    for (const pt of gs.phantomTowers) {
-      const pulse = 0.4 + 0.2 * Math.sin(Date.now() * 0.008);
-      ctx.globalAlpha = pulse;
-      withContext(ctx, () => {
-        ctx.translate(pt.x, pt.y);
-        if (pt.angle != null) ctx.rotate(pt.angle);
-        ctx.fillStyle = pt.color || '#00d4ff';
-        ctx.beginPath();
-        ctx.arc(0, 0, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillRect(-1.5, -9, 3, 6);
-      });
-      ctx.globalAlpha = 1;
-    }
-  }
-}
-
-// ===================== PER-TYPE DRAWING =====================
-
-function drawBlaster(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.6;
-
-  // Body
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR, 0, Math.PI * 2);
-  ctx.fill();
-  bodyShading(ctx, bodyR);
-
-  // Tier 3+ reinforced outline
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 1, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Panel lines
-  panelLine(ctx, -bodyR * 0.5, -bodyR * 0.2, bodyR * 0.5, -bodyR * 0.2);
-  panelLine(ctx, -bodyR * 0.3, bodyR * 0.3, bodyR * 0.3, bodyR * 0.3);
-
-  // Rivets (from seed pattern)
-  const rp = v.rivetPattern || 0;
-  if (rp === 0) { rivet(ctx, -bodyR * 0.4, -bodyR * 0.5); rivet(ctx, bodyR * 0.4, -bodyR * 0.5); }
-  else if (rp === 1) { rivet(ctx, -bodyR * 0.5, 0); rivet(ctx, bodyR * 0.5, 0); rivet(ctx, 0, bodyR * 0.4); }
-  else { rivet(ctx, -bodyR * 0.3, -bodyR * 0.4); rivet(ctx, bodyR * 0.3, -bodyR * 0.4); rivet(ctx, 0, bodyR * 0.5); }
-
-  // Barrel(s)
-  const bw = mt >= 3 ? 3 : 2;
-  if (mt >= 5) {
-    // Triple gatling barrel
-    ctx.fillStyle = col;
-    ctx.fillRect(-4, -s * 1.1, 2.5, s * 0.9);
-    ctx.fillRect(-0.8, -s * 1.2, 2.5, s * 1.0);
-    ctx.fillRect(2, -s * 1.1, 2.5, s * 0.9);
-    // Center line
-    panelLine(ctx, 0.5, -s * 1.2, 0.5, -s * 0.3, 0.2);
-  } else if (mt >= 3) {
-    // Dual barrel
-    ctx.fillStyle = col;
-    ctx.fillRect(-3.5, -s * 1.0, bw, s * 0.8);
-    ctx.fillRect(1.5, -s * 1.0, bw, s * 0.8);
-  } else {
-    // Single barrel
-    ctx.fillStyle = col;
-    ctx.fillRect(-bw / 2, -s, bw + (mt >= 1 ? 1 : 0), s);
-    panelLine(ctx, 0, -s, 0, -s * 0.2, 0.12);
-  }
-
-  // Tier 1+ glow ring
-  if (mt >= 1 && mt < 5) {
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.1 + mt * 0.02;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 2, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Antenna (from seed)
-  if (v.hasAntenna) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(bodyR * 0.3, bodyR * 0.1);
-    ctx.lineTo(bodyR * 0.6, -bodyR * 0.6);
-    ctx.stroke();
-    rivet(ctx, bodyR * 0.6, -bodyR * 0.6, 0.4);
-  }
-
-  // Highlight
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath();
-  ctx.arc(-bodyR * 0.2, -bodyR * 0.3, bodyR * 0.22, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawRailgun(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bw = s * 0.45;
-  const bh = s * 0.45;
-
-  // Chamfered body (octagon-ish)
-  const cx = bw * 0.7, cy = bh * 0.7, ch = bw * 0.25;
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.moveTo(-cx + ch, -cy);
-  ctx.lineTo(cx - ch, -cy);
-  ctx.lineTo(cx, -cy + ch);
-  ctx.lineTo(cx, cy - ch);
-  ctx.lineTo(cx - ch, cy);
-  ctx.lineTo(-cx + ch, cy);
-  ctx.lineTo(-cx, cy - ch);
-  ctx.lineTo(-cx, -cy + ch);
-  ctx.closePath();
-  ctx.fill();
-
-  // Body shading overlay
-  const grad = ctx.createRadialGradient(-bw * 0.2, -bh * 0.2, 0, 0, 0, bw);
-  grad.addColorStop(0, 'rgba(255,255,255,0.12)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.15)');
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // Tier 3+ reinforced outline
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Panel line
-  panelLine(ctx, -bw * 0.5, 0, bw * 0.5, 0);
-
-  // Rivets
-  rivet(ctx, -bw * 0.4, -bh * 0.3);
-  rivet(ctx, bw * 0.4, -bh * 0.3);
-
-  // Barrel with coil segments
-  const barrelLen = s * (mt >= 1 ? 1.3 : 1.1);
-  const barrelW = mt >= 3 ? 2.5 : 2;
-  ctx.fillStyle = '#992222';
-  ctx.fillRect(-barrelW / 2, -barrelLen, barrelW, barrelLen);
-  panelLine(ctx, 0, -barrelLen, 0, 0, 0.1);
-
-  // Rail coil marks
-  const coils = mt >= 3 ? 4 : 2;
-  for (let i = 0; i < coils; i++) {
-    const cy2 = -barrelLen + (barrelLen / (coils + 1)) * (i + 1);
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.3;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-barrelW, cy2);
-    ctx.lineTo(barrelW, cy2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Scope (from seed)
-  if (v.hasVent || mt >= 1) {
-    ctx.fillStyle = 'rgba(255,255,255,0.15)';
-    ctx.fillRect(barrelW + 0.5, -barrelLen * 0.7, 2, 3);
-  }
-
-  // Muzzle flash
-  ctx.fillStyle = mt >= 5 ? getAccentColor(tower, tier.mainPath) : col;
-  ctx.globalAlpha = mt >= 5 ? 0.6 : 0.4;
-  ctx.fillRect(-3.5, -barrelLen - 1, 7, 2);
-  ctx.globalAlpha = 1;
-
-  // Tier 5: energy charge at muzzle
-  if (mt >= 5) {
-    const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.005);
-    ctx.fillStyle = getAccentColor(tower, tier.mainPath);
-    ctx.globalAlpha = 0.3 * pulse;
-    ctx.beginPath();
-    ctx.arc(0, -barrelLen, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  // Highlight
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  ctx.beginPath();
-  ctx.arc(-bw * 0.2, -bh * 0.2, bw * 0.2, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawPlasma(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.7;
-
-  // Body circle with gradient
-  const grad = ctx.createRadialGradient(-bodyR * 0.2, -bodyR * 0.2, 0, 0, 0, bodyR);
-  grad.addColorStop(0, col);
-  grad.addColorStop(1, '#663300');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tier 3+ outer ring
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 1.5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Heat lines
-  ctx.strokeStyle = 'rgba(255,200,100,0.15)';
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR * 0.5, -0.8, 0.8);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR * 0.4, 1.5, 2.8);
-  ctx.stroke();
-
-  // Tier 5: molten cracks
-  if (mt >= 5) {
-    ctx.strokeStyle = '#ff4400';
-    ctx.globalAlpha = 0.35 + 0.1 * Math.sin(Date.now() * 0.004);
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(-bodyR * 0.3, -bodyR * 0.1);
-    ctx.lineTo(bodyR * 0.1, bodyR * 0.4);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(bodyR * 0.2, -bodyR * 0.3);
-    ctx.lineTo(-bodyR * 0.1, bodyR * 0.2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Vent slits
-  if (v.hasVent) {
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(-bodyR * 0.8, -bodyR * 0.15, 2, bodyR * 0.3);
-    ctx.fillRect(bodyR * 0.6, -bodyR * 0.15, 2, bodyR * 0.3);
-  }
-
-  // Barrel (trapezoid shape)
-  const bw = mt >= 3 ? 4.5 : 3.5;
-  const bwTop = bw * 0.6;
-  ctx.fillStyle = '#bb5500';
-  ctx.beginPath();
-  ctx.moveTo(-bw / 2, -bodyR * 0.2);
-  ctx.lineTo(-bwTop / 2, -s * 0.95);
-  ctx.lineTo(bwTop / 2, -s * 0.95);
-  ctx.lineTo(bw / 2, -bodyR * 0.2);
-  ctx.closePath();
-  ctx.fill();
-
-  // Muzzle glow
-  const glowR = mt >= 3 ? 5 : 3.5;
-  const glowAlpha = mt >= 5 ? 0.5 : 0.3;
-  ctx.fillStyle = col;
-  ctx.globalAlpha = glowAlpha + 0.1 * Math.sin(Date.now() * 0.004);
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.95, glowR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Rivets
-  rivet(ctx, -bodyR * 0.45, bodyR * 0.2);
-  rivet(ctx, bodyR * 0.45, bodyR * 0.2);
-}
-
-function drawCryo(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const hexR = s * 0.6;
-
-  // Hexagonal body with frost gradient
-  const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, hexR);
-  grad.addColorStop(0, '#eeffff');
-  grad.addColorStop(0.4, col);
-  grad.addColorStop(1, '#004466');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const angle = (i / 6) * Math.PI * 2 - Math.PI / 6;
-    const hx = Math.cos(angle) * hexR;
-    const hy = Math.sin(angle) * hexR;
-    if (i === 0) ctx.moveTo(hx, hy);
-    else ctx.lineTo(hx, hy);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // Frost rim
-  ctx.strokeStyle = 'rgba(200,240,255,0.25)';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-
-  // Tier 3+ outer frost ring
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.globalAlpha = 0.3;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, hexR + 3, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Panel line vertex-to-vertex
-  const a1 = (0 / 6) * Math.PI * 2 - Math.PI / 6;
-  const a2 = (3 / 6) * Math.PI * 2 - Math.PI / 6;
-  panelLine(ctx, Math.cos(a1) * hexR * 0.8, Math.sin(a1) * hexR * 0.8,
-    Math.cos(a2) * hexR * 0.8, Math.sin(a2) * hexR * 0.8, 0.12);
-
-  // Crystal accent inside
-  ctx.fillStyle = 'rgba(200,240,255,0.2)';
-  ctx.beginPath();
-  ctx.moveTo(0, -hexR * 0.3);
-  ctx.lineTo(hexR * 0.15, 0);
-  ctx.lineTo(0, hexR * 0.3);
-  ctx.lineTo(-hexR * 0.15, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  // Nozzle(s)
-  const nozzles = mt >= 5 ? 3 : mt >= 3 ? 2 : 1;
-  const nozzleSpacing = nozzles > 1 ? 3 : 0;
-  for (let n = 0; n < nozzles; n++) {
-    const nx = (n - (nozzles - 1) / 2) * nozzleSpacing;
-    ctx.fillStyle = '#0099cc';
-    ctx.fillRect(nx - 1.5, -s * 0.9, 3, s * 0.5);
-  }
-
-  // Condensation particles near nozzle
-  if (mt >= 1) {
-    const numDots = mt >= 3 ? 4 : 2;
-    for (let d = 0; d < numDots; d++) {
-      const dx = (v.accentX || 0) + (d - numDots / 2) * 3;
-      const dy = -s * 0.95 - d * 1.5;
-      ctx.fillStyle = 'rgba(200,240,255,0.2)';
-      ctx.beginPath();
-      ctx.arc(dx, dy, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Tier 5: ice crystal on top
-  if (mt >= 5) {
-    ctx.strokeStyle = 'rgba(200,240,255,0.4)';
-    ctx.lineWidth = 0.6;
-    // Simple snowflake: 3 crossed lines
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * hexR * 0.3, -s * 0.7 + Math.sin(a) * hexR * 0.3);
-      ctx.lineTo(Math.cos(a + Math.PI) * hexR * 0.3, -s * 0.7 + Math.sin(a + Math.PI) * hexR * 0.3);
-      ctx.stroke();
-    }
-  }
-}
-
-function drawTesla(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const coreR = s * 0.5;
-
-  // Core circle with metallic gradient
-  const grad = ctx.createRadialGradient(-coreR * 0.2, -coreR * 0.2, 0, 0, 0, coreR);
-  grad.addColorStop(0, '#fff8dd');
-  grad.addColorStop(0.5, col);
-  grad.addColorStop(1, '#665500');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Coil ring(s) — segmented dashed
-  const rings = mt >= 3 ? 3 : mt >= 1 ? 2 : 1;
-  for (let r = 0; r < rings; r++) {
-    const ringR = s * (0.7 + r * 0.18);
-    ctx.strokeStyle = r === 0 ? '#ccaa00' : 'rgba(255,215,0,0.3)';
-    ctx.lineWidth = r === 0 ? 1.5 : 1;
-    ctx.setLineDash([3, 2]);
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // Conductive strips to outer ring
-  ctx.strokeStyle = 'rgba(255,215,0,0.2)';
-  ctx.lineWidth = 0.5;
-  ctx.beginPath(); ctx.moveTo(coreR, 0); ctx.lineTo(s * 0.7, 0); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-coreR, 0); ctx.lineTo(-s * 0.7, 0); ctx.stroke();
-
-  // Capacitor rectangles
-  ctx.fillStyle = 'rgba(255,215,0,0.2)';
-  ctx.fillRect(coreR + 1, -1.5, 2, 3);
-  ctx.fillRect(-coreR - 3, -1.5, 2, 3);
-
-  // Spark node — lightning bolt shape
-  const sparkY = -coreR * 0.8;
-  ctx.fillStyle = '#ffd700';
-  ctx.beginPath();
-  ctx.moveTo(-1.5, sparkY - 3);
-  ctx.lineTo(0.5, sparkY - 0.5);
-  ctx.lineTo(-0.5, sparkY - 0.5);
-  ctx.lineTo(1.5, sparkY + 3);
-  ctx.lineTo(-0.5, sparkY + 0.5);
-  ctx.lineTo(0.5, sparkY + 0.5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Tier 3+: mini arcs between rings
-  if (mt >= 3) {
-    const t = Date.now() * 0.01;
-    ctx.strokeStyle = '#ffd700';
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 0.5;
-    for (let i = 0; i < 3; i++) {
-      const a = t + i * 2.1;
-      const r1 = s * 0.7, r2 = s * 0.88;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-      ctx.lineTo(Math.cos(a + 0.15) * ((r1 + r2) / 2), Math.sin(a + 0.15) * ((r1 + r2) / 2) + 1);
-      ctx.lineTo(Math.cos(a + 0.05) * r2, Math.sin(a + 0.05) * r2);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // Tier 5: energy field
-  if (mt >= 5) {
-    const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.004);
-    ctx.strokeStyle = '#ffd700';
-    ctx.globalAlpha = 0.15 * pulse;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, s * 1.3, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Rivets
-  rivet(ctx, coreR * 0.3, coreR * 0.3);
-  rivet(ctx, -coreR * 0.3, coreR * 0.3);
-}
-
-function drawSupport(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const ds = s * 0.6;
-
-  // Diamond body with tech gradient
-  const grad = ctx.createLinearGradient(0, -ds, 0, ds);
-  grad.addColorStop(0, '#88ffbb');
-  grad.addColorStop(0.5, col);
-  grad.addColorStop(1, '#004422');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(0, -ds);
-  ctx.lineTo(ds, 0);
-  ctx.lineTo(0, ds);
-  ctx.lineTo(-ds, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  // Tier 3+ border
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Scanner line
-  panelLine(ctx, -ds * 0.7, 0, ds * 0.7, 0, 0.12);
-
-  // Solar panel details on side vertices
-  ctx.fillStyle = 'rgba(0,255,136,0.15)';
-  ctx.fillRect(ds * 0.5, -2, 3, 4);
-  ctx.fillRect(-ds * 0.5 - 3, -2, 3, 4);
-
-  // Center light with glow
-  const lightAlpha = mt >= 1 ? 0.6 + 0.2 * Math.sin(Date.now() * 0.003) : 0.8;
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = lightAlpha;
-  ctx.beginPath();
-  ctx.arc(0, 0, mt >= 3 ? 3.5 : 2.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Glow around center light
-  ctx.fillStyle = col;
-  ctx.globalAlpha = 0.15;
-  ctx.beginPath();
-  ctx.arc(0, 0, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Signal wave arcs
-  const waves = mt >= 3 ? 3 : 2;
-  for (let w = 0; w < waves; w++) {
-    const wr = 4 + w * 3;
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.12 - w * 0.03;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.arc(0, -ds * 0.3, wr, -0.8, 0.8);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  // Tier 5: satellite dish on top
-  if (mt >= 5) {
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.4;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.arc(0, -ds - 2, 3.5, Math.PI, 0);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, -ds - 2);
-    ctx.lineTo(0, -ds + 1);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Rivets
-  rivet(ctx, 0, -ds * 0.5);
-  if (v.hasAntenna) rivet(ctx, ds * 0.3, -ds * 0.3);
-}
-
-function drawMissile(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bw = s * 0.55;
-  const bh = s * 0.55;
-
-  // Box body with armored plate inset
-  ctx.fillStyle = col;
-  ctx.fillRect(-bw, -bh, bw * 2, bh * 2);
-
-  // Armor plate inset
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 0.5;
-  ctx.strokeRect(-bw + 1.5, -bh + 1.5, bw * 2 - 3, bh * 2 - 3);
-
-  // Body shading
-  const grad = ctx.createLinearGradient(-bw, -bh, bw, bh);
-  grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.12)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(-bw, -bh, bw * 2, bh * 2);
-
-  // Tier 3+ blast shield (extended bottom plate)
-  if (mt >= 3) {
-    ctx.fillStyle = getAccentColor(tower, tier.mainPath);
-    ctx.globalAlpha = 0.25;
-    ctx.fillRect(-bw - 1, bh - 1, bw * 2 + 2, 3);
-    ctx.globalAlpha = 1;
-  }
-
-  // Warning stripe
-  ctx.strokeStyle = 'rgba(255,200,0,0.15)';
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(-bw + 2, bh - 2);
-  ctx.lineTo(bw - 2, -bh + 2);
-  ctx.stroke();
-
-  // Corner rivets
-  rivet(ctx, -bw + 2, -bh + 2);
-  rivet(ctx, bw - 2, -bh + 2);
-  rivet(ctx, -bw + 2, bh - 2);
-  rivet(ctx, bw - 2, bh - 2);
-
-  // Missile tubes
-  const tubes = mt >= 5 ? 3 : mt >= 3 ? 2 : 1;
-  const tubeW = bw * 0.35;
-  const tubeSpacing = tubes > 1 ? bw * 0.55 : 0;
-
-  for (let t = 0; t < tubes; t++) {
-    const tx = (t - (tubes - 1) / 2) * tubeSpacing;
-    // Left tube
-    ctx.fillStyle = '#661111';
-    ctx.fillRect(tx - tubeW - 1, -s * 0.85, tubeW, s * 0.55);
-    // Right tube
-    ctx.fillRect(tx + 1, -s * 0.85, tubeW, s * 0.55);
-
-    // Dark interior (depth)
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(tx - tubeW, -s * 0.85, tubeW - 1, 2);
-    ctx.fillRect(tx + 1.5, -s * 0.85, tubeW - 1, 2);
-
-    // Tier 1+: missile tips visible inside
-    if (mt >= 1) {
-      ctx.fillStyle = '#cc6666';
-      ctx.beginPath();
-      ctx.moveTo(tx - tubeW / 2 - 0.5, -s * 0.85);
-      ctx.lineTo(tx - tubeW / 2 + 0.5, -s * 0.95);
-      ctx.lineTo(tx - tubeW / 2 + 1.5, -s * 0.85);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(tx + tubeW / 2 - 0.5, -s * 0.85);
-      ctx.lineTo(tx + tubeW / 2 + 0.5, -s * 0.95);
-      ctx.lineTo(tx + tubeW / 2 + 1.5, -s * 0.85);
-      ctx.fill();
-    }
-  }
-
-  // Exhaust vent at bottom
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.fillRect(-2, bh - 1.5, 4, 2);
-
-  // Tier 5: glow strips on armor
-  if (mt >= 5) {
-    const ac = getAccentColor(tower, tier.mainPath);
-    ctx.fillStyle = ac;
-    ctx.globalAlpha = 0.2 + 0.08 * Math.sin(Date.now() * 0.003);
-    ctx.fillRect(-bw, -bh, 1.5, bh * 2);
-    ctx.fillRect(bw - 1.5, -bh, 1.5, bh * 2);
-    ctx.globalAlpha = 1;
-  }
-}
-
-function drawLaser(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.5;
-
-  // Chrome gradient body
-  const grad = ctx.createRadialGradient(-bodyR * 0.2, -bodyR * 0.2, 0, 0, 0, bodyR);
-  grad.addColorStop(0, '#ffccff');
-  grad.addColorStop(0.5, col);
-  grad.addColorStop(1, '#550055');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tier 3+ outline
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 1, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Stabilizer fins
-  ctx.fillStyle = 'rgba(255,68,255,0.2)';
-  ctx.beginPath();
-  ctx.moveTo(-bodyR * 0.6, bodyR * 0.2);
-  ctx.lineTo(-bodyR * 1.1, bodyR * 0.6);
-  ctx.lineTo(-bodyR * 0.6, bodyR * 0.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(bodyR * 0.6, bodyR * 0.2);
-  ctx.lineTo(bodyR * 1.1, bodyR * 0.6);
-  ctx.lineTo(bodyR * 0.6, bodyR * 0.6);
-  ctx.closePath();
-  ctx.fill();
-
-  // Lens emitter(s) — trapezoid shape
-  const lenses = mt >= 5 ? 3 : mt >= 3 ? 2 : 1;
-  const lensSpacing = lenses > 1 ? 3 : 0;
-  for (let l = 0; l < lenses; l++) {
-    const lx = (l - (lenses - 1) / 2) * lensSpacing;
-    ctx.fillStyle = '#ff88ff';
-    ctx.beginPath();
-    ctx.moveTo(lx - 2, -bodyR * 0.4);
-    ctx.lineTo(lx - 1, -s * 0.85);
-    ctx.lineTo(lx + 1, -s * 0.85);
-    ctx.lineTo(lx + 2, -bodyR * 0.4);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Tier 1+ focusing ring
-  if (mt >= 1) {
-    ctx.strokeStyle = '#ff88ff';
-    ctx.globalAlpha = 0.2;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.arc(0, -s * 0.85, 3, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Glow ring (dashed)
-  ctx.strokeStyle = 'rgba(255,68,255,0.25)';
-  ctx.lineWidth = 0.8;
-  ctx.setLineDash([2, 2]);
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR + 2, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Crystal core dot
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = 0.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Tier 3+ orbiting dot
-  if (mt >= 3) {
-    const orbitA = Date.now() * 0.003;
-    const orbitR = bodyR + 3;
-    ctx.fillStyle = col;
-    ctx.globalAlpha = 0.35;
-    ctx.beginPath();
-    ctx.arc(Math.cos(orbitA) * orbitR, Math.sin(orbitA) * orbitR, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-}
-
-function drawDefault(ctx, s, col) {
-  ctx.fillStyle = col || '#888';
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
-  ctx.fill();
-  bodyShading(ctx, s * 0.6);
-}
-
-// ==================== NEW TOWER DRAWING ====================
-
-function drawQuarry(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bw = s * 0.55;
-
-  // Rocky base
-  const grad = ctx.createRadialGradient(-bw * 0.2, -bw * 0.2, 0, 0, 0, bw);
-  grad.addColorStop(0, '#e8c84a');
-  grad.addColorStop(0.6, col);
-  grad.addColorStop(1, '#6b5010');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(-bw, bw * 0.3);
-  ctx.lineTo(-bw * 0.6, -bw);
-  ctx.lineTo(bw * 0.3, -bw * 0.8);
-  ctx.lineTo(bw, -bw * 0.2);
-  ctx.lineTo(bw * 0.7, bw);
-  ctx.lineTo(-bw * 0.4, bw * 0.8);
-  ctx.closePath();
-  ctx.fill();
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Pickaxe
-  ctx.strokeStyle = '#aaa';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-bw * 0.3, bw * 0.2);
-  ctx.lineTo(bw * 0.2, -bw * 0.4);
-  ctx.stroke();
-  ctx.fillStyle = '#888';
-  ctx.fillRect(bw * 0.05, -bw * 0.55, bw * 0.4, 2.5);
-
-  // Gem sparkles
-  const gems = mt >= 3 ? 3 : mt >= 1 ? 2 : 1;
-  for (let g = 0; g < gems; g++) {
-    const gx = (v.accentX || 0) * bw * 0.3 + g * bw * 0.25 - bw * 0.2;
-    const gy = bw * 0.1 + g * bw * 0.15;
-    ctx.fillStyle = g === 0 ? '#ffd700' : g === 1 ? '#44ff88' : '#88ddff';
-    ctx.globalAlpha = 0.6 + 0.2 * Math.sin(Date.now() * 0.003 + g);
-    ctx.beginPath();
-    ctx.arc(gx, gy, mt >= 3 ? 2 : 1.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  // Income indicator ($)
-  ctx.fillStyle = '#ffd700';
-  ctx.globalAlpha = 0.5;
-  ctx.font = 'bold 5px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('$', 0, bw * 0.5);
-  ctx.globalAlpha = 1;
-}
-
-function drawFlak(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.5;
-
-  // Flat octagonal base
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 - Math.PI / 8;
-    const px = Math.cos(a) * bodyR;
-    const py = Math.sin(a) * bodyR;
-    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
-  bodyShading(ctx, bodyR);
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Multiple small barrels (gatling-style)
-  const barrels = mt >= 5 ? 4 : mt >= 3 ? 3 : 2;
-  const spread = mt >= 3 ? 2.5 : 2;
-  for (let b = 0; b < barrels; b++) {
-    const bx = (b - (barrels - 1) / 2) * spread;
-    ctx.fillStyle = '#667744';
-    ctx.fillRect(bx - 0.8, -s * 0.9, 1.6, s * 0.6);
-  }
-
-  // Ammo belt detail
-  panelLine(ctx, -bodyR * 0.5, 0, bodyR * 0.5, 0);
-  rivet(ctx, -bodyR * 0.3, bodyR * 0.2);
-  rivet(ctx, bodyR * 0.3, bodyR * 0.2);
-}
-
-function drawVenom(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.55;
-
-  // Organic bulbous body
-  const grad = ctx.createRadialGradient(-bodyR * 0.15, -bodyR * 0.15, 0, 0, 0, bodyR);
-  grad.addColorStop(0, '#88ff88');
-  grad.addColorStop(0.4, col);
-  grad.addColorStop(1, '#114411');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 1, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Venom sac bulges
-  ctx.fillStyle = 'rgba(68,204,68,0.25)';
-  ctx.beginPath();
-  ctx.arc(-bodyR * 0.4, bodyR * 0.1, bodyR * 0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(bodyR * 0.3, bodyR * 0.2, bodyR * 0.25, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Spitter nozzle
-  const nozzles = mt >= 5 ? 2 : 1;
-  for (let n = 0; n < nozzles; n++) {
-    const nx = (n - (nozzles - 1) / 2) * 3;
-    ctx.fillStyle = '#228822';
-    ctx.beginPath();
-    ctx.moveTo(nx - 2, -bodyR * 0.3);
-    ctx.lineTo(nx, -s * 0.9);
-    ctx.lineTo(nx + 2, -bodyR * 0.3);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Drip effect
-  if (mt >= 1) {
-    const drip = (Date.now() * 0.002) % 1;
-    ctx.fillStyle = '#44cc44';
-    ctx.globalAlpha = 0.4 * (1 - drip);
-    ctx.beginPath();
-    ctx.arc(0, -s * 0.9 - drip * 3, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-}
-
-function drawPulse(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const coreR = s * 0.4;
-
-  // Core sphere
-  const grad = ctx.createRadialGradient(-coreR * 0.2, -coreR * 0.2, 0, 0, 0, coreR);
-  grad.addColorStop(0, '#ddaaff');
-  grad.addColorStop(0.5, col);
-  grad.addColorStop(1, '#440066');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Pulse rings (animated)
-  const rings = mt >= 3 ? 3 : 2;
-  for (let r = 0; r < rings; r++) {
-    const ringR = s * (0.55 + r * 0.2);
-    const pulse = Math.sin(Date.now() * 0.004 + r * 1.5);
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.15 + 0.08 * pulse;
-    ctx.lineWidth = mt >= 3 ? 1.2 : 0.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Energy nodes at cardinal points
-  const nodes = mt >= 5 ? 4 : mt >= 3 ? 3 : 2;
-  for (let n = 0; n < nodes; n++) {
-    const a = (n / nodes) * Math.PI * 2 + Date.now() * 0.001;
-    const nr = s * 0.55;
-    ctx.fillStyle = col;
-    ctx.globalAlpha = 0.5;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * nr, Math.sin(a) * nr, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, coreR + 1, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawGauss(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bw = s * 0.4;
-  const bh = s * 0.4;
-
-  // Sleek angular body
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.moveTo(-bw, bh * 0.5);
-  ctx.lineTo(-bw * 0.8, -bh);
-  ctx.lineTo(bw * 0.8, -bh);
-  ctx.lineTo(bw, bh * 0.5);
-  ctx.lineTo(0, bh);
-  ctx.closePath();
-  ctx.fill();
-
-  const grad = ctx.createLinearGradient(-bw, -bh, bw, bh);
-  grad.addColorStop(0, 'rgba(255,255,255,0.12)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.15)');
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Long rail barrel
-  const barrelLen = s * (mt >= 3 ? 1.4 : 1.2);
-  const barrelW = mt >= 5 ? 3 : 2;
-  ctx.fillStyle = '#3366aa';
-  ctx.fillRect(-barrelW / 2, -barrelLen, barrelW, barrelLen);
-
-  // Magnetic coils on barrel
-  const coils = mt >= 3 ? 5 : 3;
-  for (let c = 0; c < coils; c++) {
-    const cy = -barrelLen + (barrelLen / (coils + 1)) * (c + 1);
-    ctx.strokeStyle = '#6699ff';
-    ctx.globalAlpha = 0.4;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-barrelW - 1, cy);
-    ctx.lineTo(barrelW + 1, cy);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  // Muzzle charge
-  if (mt >= 1) {
-    ctx.fillStyle = '#88bbff';
-    ctx.globalAlpha = 0.4 + 0.2 * Math.sin(Date.now() * 0.005);
-    ctx.beginPath();
-    ctx.arc(0, -barrelLen, mt >= 3 ? 3 : 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  rivet(ctx, -bw * 0.4, 0);
-  rivet(ctx, bw * 0.4, 0);
-}
-
-function drawMortar(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bw = s * 0.6;
-  const bh = s * 0.45;
-
-  // Armored box base
-  ctx.fillStyle = col;
-  ctx.fillRect(-bw, -bh, bw * 2, bh * 2);
-
-  const grad = ctx.createLinearGradient(-bw, -bh, bw, bh);
-  grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.12)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(-bw, -bh, bw * 2, bh * 2);
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(-bw, -bh, bw * 2, bh * 2);
-  }
-
-  // Angled barrel (mortar tube)
+  const time = gs.gameTime ?? 0;
   ctx.save();
-  ctx.rotate(-0.4);
-  const tubeW = mt >= 5 ? 4.5 : 3.5;
-  const tubeLen = s * (mt >= 3 ? 1.1 : 0.9);
-  ctx.fillStyle = '#664422';
-  ctx.fillRect(-tubeW / 2, -tubeLen, tubeW, tubeLen);
-
-  // Muzzle opening
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath();
-  ctx.ellipse(0, -tubeLen, tubeW / 2 + 0.5, 1.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.lineJoin = 'round';
+  drawLinks(ctx, gs, time);
+  for (const t of gs.towers) {
+    const offline = isHacked(t, gs);
+    const tier = Math.max(...t.upgrades);
+    const path = t.upgrades.indexOf(tier);
+    const sub = t.upgrades.findIndex((n, i) => n > 0 && i !== path);
+    const colors = TOWER_TYPES[t.type]?.pathAccentColors || [];
+    const color = t.visual?.variedColor || t.color;
+    const kickTime = Math.min(0.26, (t.effectiveFireRate || t.fireRate) * 0.8);
+    const art = {
+      tier, path, color, accent: tier ? colors[path] || color : color, side: colors[sub],
+      kick: !offline && t.lastShotAt != null && kickTime > 0 ?
+        Math.max(0, 1 - (time - t.lastShotAt) / kickTime) : 0,
+      deploy: t.upgradedAt == null ? 0 : Math.max(0, 1 - (time - t.upgradedAt) / 0.42),
+      time: (offline ? 0 : time) + (t.visual?.panelAngle || 0),
+    };
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    if (offline) ctx.globalAlpha = 0.32;
+    else if (t.type === 'support' || t.type === 'pulse' || t.type === 'quarry') {
+      const range = t.buffRadius || t.effectiveRange || t.range;
+      arc(ctx, 0, 0, range, `${t.color}${gs.selectedTower === t ? '66' : '1b'}`, 1);
+    }
+    drawBase(ctx, art, t);
+    const scale = 0.94 + ((t.visual?.displaySize || t.size) - 16) * 0.018;
+    ctx.scale(scale, scale);
+    switch (t.type) {
+      case 'blaster': case 'flak': drawBallistic(ctx, art, t); break;
+      case 'railgun': case 'gauss': drawAccelerator(ctx, art, t.type === 'gauss'); break;
+      case 'missile': case 'mortar': drawLauncher(ctx, art, t); break;
+      case 'cryo': case 'venom': case 'plasma': drawElemental(ctx, art, t.type); break;
+      case 'tesla': case 'pulse': drawField(ctx, art, t.type === 'tesla'); break;
+      case 'disruptor': case 'laser': case 'particle': drawOptics(ctx, art, t); break;
+      case 'support': drawDrone(ctx, art, t.networkSize > 1); break;
+      case 'quarry': drawQuarry(ctx, art); break;
+      default: lens(ctx, 0, 0, 5, color);
+    }
+    ctx.restore();
+  }
+  for (const pt of gs.phantomTowers || []) {
+    const parent = gs.towers.find(t => t.id === pt.parentId);
+    if (!parent || isHacked(parent, gs)) continue;
+    ctx.save();
+    ctx.globalAlpha = 0.55 + 0.16 * Math.sin(time * 8);
+    ctx.translate(pt.x, pt.y);
+    ctx.rotate(pt.angle);
+    line(ctx, LIGHT, 2.5, 0, 0, 9, 0);
+    lens(ctx, 0, 0, 4.5, pt.color);
+    ctx.restore();
+  }
+  // Countdown is above neighbouring turrets, including the top row.
+  for (const t of gs.towers) if (isHacked(t, gs)) drawHack(ctx, t, time);
   ctx.restore();
-
-  // Shell in chamber (from seed)
-  if (v.hasVent && mt >= 1) {
-    ctx.fillStyle = '#cc8844';
-    ctx.beginPath();
-    ctx.arc(bw * 0.3, -bh * 0.4, 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Ammo stacked on side
-  if (mt >= 1) {
-    for (let a = 0; a < (mt >= 3 ? 3 : 2); a++) {
-      ctx.fillStyle = '#aa7744';
-      ctx.beginPath();
-      ctx.arc(-bw + 3 + a * 3, bh - 2, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  rivet(ctx, -bw + 2, -bh + 2);
-  rivet(ctx, bw - 2, -bh + 2);
-}
-
-function drawDisruptor(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.5;
-
-  // Dish/antenna shape
-  ctx.fillStyle = col;
-  ctx.beginPath();
-  ctx.arc(0, 0, bodyR, Math.PI * 0.7, Math.PI * 2.3);
-  ctx.lineTo(0, bodyR * 0.6);
-  ctx.closePath();
-  ctx.fill();
-
-  const grad = ctx.createRadialGradient(0, -bodyR * 0.3, 0, 0, 0, bodyR);
-  grad.addColorStop(0, 'rgba(255,255,255,0.15)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.1)');
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, bodyR + 1, Math.PI * 0.7, Math.PI * 2.3);
-    ctx.stroke();
-  }
-
-  // Antenna mast
-  ctx.fillStyle = '#33aaaa';
-  ctx.fillRect(-1, -s * 0.8, 2, s * 0.6);
-
-  // Signal emitter tip
-  ctx.fillStyle = '#88ffee';
-  ctx.globalAlpha = 0.6 + 0.2 * Math.sin(Date.now() * 0.004);
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.8, mt >= 3 ? 3 : 2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Signal arcs
-  if (mt >= 1) {
-    const waves = mt >= 5 ? 3 : 2;
-    for (let w = 0; w < waves; w++) {
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = 0.15 - w * 0.04;
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.arc(0, -s * 0.8, 4 + w * 3, -1.2, 1.2);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // Base support
-  ctx.fillStyle = '#226666';
-  ctx.fillRect(-bodyR * 0.5, bodyR * 0.3, bodyR, 2);
-}
-
-function drawParticle(ctx, tower, s, col, tier, v) {
-  const mt = tier.mainTier;
-  const bodyR = s * 0.45;
-
-  // Compact crystal body
-  const grad = ctx.createRadialGradient(-bodyR * 0.2, -bodyR * 0.2, 0, 0, 0, bodyR);
-  grad.addColorStop(0, '#ffaacc');
-  grad.addColorStop(0.5, col);
-  grad.addColorStop(1, '#552233');
-  ctx.fillStyle = grad;
-
-  // Pointed crystal shape
-  ctx.beginPath();
-  ctx.moveTo(0, -bodyR);
-  ctx.lineTo(bodyR * 0.8, -bodyR * 0.2);
-  ctx.lineTo(bodyR * 0.6, bodyR * 0.6);
-  ctx.lineTo(-bodyR * 0.6, bodyR * 0.6);
-  ctx.lineTo(-bodyR * 0.8, -bodyR * 0.2);
-  ctx.closePath();
-  ctx.fill();
-
-  if (mt >= 3) {
-    ctx.strokeStyle = getAccentColor(tower, tier.mainPath);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  // Emitter lens
-  ctx.fillStyle = '#ff88aa';
-  ctx.beginPath();
-  ctx.arc(0, -bodyR * 0.3, mt >= 3 ? 3 : 2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Ramp indicator — glowing intensity lines
-  if (mt >= 1) {
-    const rampPct = tower._rampBonus / (tower.maxRamp || 1);
-    const lines = Math.floor(rampPct * 4) + 1;
-    for (let l = 0; l < lines; l++) {
-      const ly = bodyR * 0.1 + l * 2.5;
-      ctx.fillStyle = col;
-      ctx.globalAlpha = 0.2 + rampPct * 0.4;
-      ctx.fillRect(-bodyR * 0.4, ly, bodyR * 0.8, 1);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // Focus beam tip glow
-  const glowIntensity = tower._rampBonus ? tower._rampBonus / (tower.maxRamp || 30) : 0;
-  ctx.fillStyle = '#ff4466';
-  ctx.globalAlpha = 0.2 + glowIntensity * 0.5;
-  ctx.beginPath();
-  ctx.arc(0, -bodyR - 2, 2 + glowIntensity * 2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  panelLine(ctx, -bodyR * 0.5, 0, bodyR * 0.5, 0, 0.1);
 }

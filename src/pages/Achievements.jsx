@@ -53,7 +53,7 @@ export default function Achievements() {
 
   return (
     <div style={styles.page}>
-      <h1 style={styles.pageTitle}>Achievements</h1>
+      <h1 style={styles.pageTitle}>Trophy case</h1>
 
       {/* Progress bar */}
       <div className="card" style={styles.progressCard}>
@@ -115,7 +115,7 @@ export default function Achievements() {
               {ach.icon || '🏆'}
             </div>
             <div style={styles.achInfo}>
-              <div style={styles.achTitle}>{ach.name}</div>
+              <div style={styles.achTitle}>{ach.name || ach.title}</div>
               <div style={styles.achDesc}>{ach.description}</div>
               {ach.gameTitle && (
                 <div style={styles.achGame}>{ach.gameTitle}</div>

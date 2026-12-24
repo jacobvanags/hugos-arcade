@@ -72,6 +72,10 @@ export function updateSecret(secret, player, dt) {
         const pushSpeed = 40; // pixels per second
         secret.pushProgress += pushSpeed * dt;
         secret.triggerX = def.trigger.x + pushDir * secret.pushProgress;
+        // Move at the object's speed while pushing. Otherwise the faster
+        // mouse runs straight through it before the door can open.
+        player.x = secret.triggerX - pushDir * (tw + player.width) / 2;
+        player.vx = pushDir * pushSpeed;
 
         if (secret.pushProgress >= def.trigger.pushDist) {
           secret.triggerActive = false;

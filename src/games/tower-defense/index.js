@@ -12,26 +12,29 @@ import { createTowerSystem } from './systems/tower-system.js';
 import { createHeroSystem } from './systems/hero-system.js';
 import { createProjectileSystem } from './systems/projectile-system.js';
 import { createWaveSystem } from './systems/wave-system.js';
-import { canAfford, getTowerCost } from './systems/economy-system.js';
+import { missionFor, REGIONS, STORY_KEY, ENDLESS_KEY, unlockedRegions } from './data/missions.js';
+import { terrainFor } from './data/terrain.js';
+import { ENEMY_TYPES } from './data/enemy-defs.js';
+import { createEditor } from './editor/index.js';
+import { deckAction, renderDeck } from './ui/command-deck.js';
 import { initMapRenderer, renderMap } from './rendering/map-renderer.js';
 import { renderEnemies } from './rendering/enemy-renderer.js';
 import { renderTowers } from './rendering/tower-renderer.js';
 import { renderHeroes } from './rendering/hero-renderer.js';
 import { renderProjectiles } from './rendering/projectile-renderer.js';
 import { renderEffects, updateEffects } from './rendering/effects-renderer.js';
-import { renderHUD, handleHUDClick } from './ui/hud.js';
+import { renderHUD, renderLaneIndicators, handleHUDClick } from './ui/hud.js';
 import { renderTowerPanel, handleTowerPanelClick, updateSidebarScroll } from './ui/tower-panel.js';
 import { renderGameOver, handleGameOverClick } from './ui/game-over-screen.js';
-import { renderMapSelect, handleMapSelectClick, getHoveredMapIndex, handleMapSelectScroll, resetMapSelectScroll } from './ui/map-select.js';
+import { ALL_MAPS, renderMapSelect, handleMapSelectClick, getHoveredMapIndex, handleMapSelectScroll, resetMapSelectScroll } from './ui/map-select.js';
 import { renderDifficultySelect, handleDifficultyClick, getHoveredDifficultyIndex, getHoveredChallengeKey } from './ui/difficulty-select.js';
-import { DIFFICULTY_DEFS, CHALLENGE_DEFS, TOWER_CLASSES } from './data/tower-defs.js';
+import { DIFFICULTY_DEFS, CHALLENGE_DEFS } from './data/tower-defs.js';
 import { renderTooltip, getHoveredTowerButton, getHoveredEnemy, buildTowerButtonTooltip, buildPlacedTowerTooltip, buildEnemyTooltip } from './ui/tooltip.js';
 import { createInputManager } from '../../shared/input-manager.js';
 import { createParticleSystem, emitExplosion, emitSparkle } from '../../shared/particle-system.js';
-import { clearCanvas } from '../../shared/canvas-utils.js';
-import { playShoot, playEnemyDeath, playImpact, playWaveStart, playPlaceTower, playGameOver, playVictory, playUpgrade, playSellTower, playSelectTower, playBossWarning, playHeroAbility, playWaveComplete } from './sounds/td-sounds.js';
-import { updateFloatingTexts, renderFloatingTexts, clearFloatingTexts, floatCash, floatSpend, floatWaveBonus, floatStat } from './rendering/floating-text.js';
-import { WAVES } from './data/wave-defs.js';
+import { clearCanvas, roundedRect, drawText } from '../../shared/canvas-utils.js';
+import { playEnemyDeath, playWaveStart, playPlaceTower, playGameOver, playVictory, playUpgrade, playSellTower, playSelectTower, playBossWarning, playHeroAbility, playWaveComplete } from './sounds/td-sounds.js';
+import { updateFloatingTexts, renderFloatingTexts, clearFloatingTexts, floatCash, floatSpend, floatWaveBonus } from './rendering/floating-text.js';
 import { startMapMusic, stopMusic } from './sounds/td-music.js';
 
 export const manifest = {
@@ -48,7 +51,7 @@ export const manifest = {
       'T': 'Cycle targeting mode',
       'S': 'Sell selected tower',
       'P': 'Pause / Unpause',
-      'Escape': 'Deselect / Exit',
+      'Escape': 'Deselect / Back',
       'Space': 'Send wave early',
     },
   },
@@ -87,12 +90,137 @@ export class Game {
     canvas.height = config.height;
     canvas.style.cursor = 'crosshair';
 
-    // Start at map selection screen
-    this.gs = { state: 'mapSelect', hoveredMapIndex: -1 };
+    this.notePointer = e => { this.touch = e.pointerType === 'touch'; };
+    canvas.addEventListener('pointerdown', this.notePointer);
+    canvas.addEventListener('pointermove', this.notePointer);
+    this.gs = { state: 'hub' };
+  }
+
+  openMaps(mode = 'classic') {
+    this.gs = { state: 'mapSelect', mode, hoveredMapIndex: -1 };
     resetMapSelectScroll();
   }
 
-  startGame(mapDef, savedState = null, difficulty = 'medium', challenge = null) {
+  openCampaign() {
+    const stars = this.api.progress?.load(STORY_KEY)?.stars ?? {};
+    this.gs = { state: 'campaign', stars, chapter: unlockedRegions(stars) - 1 };
+  }
+
+  openEditor() {
+    if (!this.editor) {
+      this.editor = createEditor(this.canvas, this.api, {
+        onBack: () => {
+          this.editor.destroy();
+          this.editor = null;
+          this.gs = { state: 'hub' };
+        },
+        onPlay: (map, test) => {
+          this.editor.setActive(false);
+          this.startGame(map, null, 'medium', null, test ? 'test' : 'custom');
+        },
+      });
+    }
+    this.gs = { state: 'editor' };
+    this.editor.setActive(true);
+  }
+
+  restart() {
+    const { mapDef, difficulty, challenge, mode } = this.gs;
+    this.startGame(mapDef, null, difficulty, challenge, mode);
+  }
+
+  leaveMission() {
+    const gs = this.gs;
+    stopMusic();
+    if (gs.mode === 'test' || gs.mode === 'custom') this.openEditor();
+    else if (gs.mode === 'story') this.openCampaign();
+    else if (gs.mode === 'classic') {
+      this.saveActiveGame();
+      this.saveProgress();
+      this.openMaps();
+    } else this.gs = { state: 'hub' };
+  }
+
+  showDialog(name) {
+    const gs = this.gs;
+    gs.dialog = name;
+    gs.gamePaused = Boolean(name);
+    gs.confirm = false;
+    gs.tooltip = null;
+    gs.buttons = [];
+  }
+
+  handleDeckInput() {
+    const gs = this.gs;
+    const mouse = this.input.getMouse();
+    const rect = this.canvas.getBoundingClientRect();
+    gs.mx = mouse.x * this.canvas.width / rect.width;
+    gs.my = mouse.y * this.canvas.height / rect.height;
+    const escape = this.input.isPressed('Escape');
+    let action = mouse.clicked ? deckAction(gs, gs.mx, gs.my) : null;
+    if (escape) action = gs.dialog ? 'close' : gs.gameResult ? 'leave' : gs.state === 'hub' ? 'exit' : 'back';
+    if (gs.dialog && this.input.isPressed('KeyP')) action = 'close';
+    if (!action) return;
+    const [key, arg] = action.split(':');
+    switch (key) {
+      case 'exit': return this.api.exitToMenu();
+      case 'back': this.gs = { state: 'hub' }; break;
+      case 'story': return this.openCampaign();
+      case 'editor': return this.openEditor();
+      case 'classic': case 'arena': case 'quick': case 'endless': case 'sandbox': return this.openMaps(key);
+      case 'region':
+        if (Number(arg) < unlockedRegions(gs.stars)) gs.chapter = Number(arg);
+        break;
+      case 'launch': {
+        const region = REGIONS[gs.chapter];
+        if (region && gs.chapter < unlockedRegions(gs.stars)) {
+          this.startGame(ALL_MAPS.find(m => m.id === region.map), null, 'medium', null, 'story');
+        }
+        break;
+      }
+      case 'close':
+        this.showDialog(gs.dialog === 'guide' && gs.fromPause ? 'pause' : null);
+        gs.fromPause = false;
+        break;
+      case 'guide':
+        gs.fromPause = gs.dialog === 'pause';
+        this.showDialog('guide');
+        break;
+      case 'bosses': case 'combos': gs.guideTab = key; break;
+      case 'restart':
+        if (gs.gameResult || gs.confirm) this.restart();
+        else gs.confirm = true;
+        break;
+      case 'leave': return this.leaveMission();
+      case 'enemy': gs.spawn.type = arg; gs.spawn.error = null; break;
+      case 'count': case 'path': case 'level':
+        gs.spawn[key] = Number(arg);
+        gs.spawn.error = null;
+        break;
+      case 'clear':
+        this.waveSystem.clearSandbox(gs);
+        gs.spawn.error = null;
+        this.showDialog(null);
+        break;
+      case 'spawn': {
+        const { type, count, path, level } = gs.spawn;
+        if (this.waveSystem.queueEnemies(gs, type, count, path, level)) {
+          gs.spawn.error = null;
+          this.showDialog(null);
+          playWaveStart();
+        } else gs.spawn.error = 'Too many enemies. Try a smaller pack or clear the field.';
+        break;
+      }
+    }
+  }
+
+  startGame(mapDef, savedState = null, difficulty = 'medium', challenge = null, mode = 'classic') {
+    if (mode !== 'classic') {
+      savedState = null;
+      challenge = null;
+      difficulty = 'medium';
+    }
+    const mission = missionFor(mode, mapDef);
     // Start map music
     if (mapDef?.id) startMapMusic(mapDef.id);
 
@@ -101,7 +229,7 @@ export class Game {
     this.towerSystem = createTowerSystem();
     this.heroSystem = createHeroSystem();
     this.projectileSystem = createProjectileSystem();
-    this.waveSystem = createWaveSystem();
+    this.waveSystem = createWaveSystem(mission.waves, mode);
 
     // Build grid
     const grid = [];
@@ -109,9 +237,10 @@ export class Game {
       grid[r] = new Array(config.gridCols).fill(config.EMPTY);
     }
 
-    // Mark paths on grid
+    for (const { col, row } of terrainFor(mapDef)) grid[row][col] = config.BLOCKED;
+    // Waypoints and the placement grid are both map-local here.
     for (const path of mapDef.paths) {
-      markPathOnGrid(grid, path.waypoints, mapDef.pathWidth, config.cellSize, config.gridOffsetY, config.PATH);
+      markPathOnGrid(grid, path.waypoints, mapDef.pathWidth, config.cellSize, 0, config.PATH);
     }
 
     // Adjust waypoint Y coordinates (add gridOffsetY)
@@ -127,11 +256,11 @@ export class Game {
     const diffDef = DIFFICULTY_DEFS[difficulty] || DIFFICULTY_DEFS.medium;
     const chalDef = challenge ? CHALLENGE_DEFS[challenge] : null;
 
-    const baseCash = mapDef.startingCash || config.startingCash;
-    const baseLives = mapDef.startingLives || config.startingLives;
+    const baseCash = mission.cash ?? mapDef.startingCash ?? config.startingCash;
+    const baseLives = mission.lives ?? mapDef.startingLives ?? config.startingLives;
     let startCash = Math.floor(baseCash * diffDef.cashMult);
     let startLives = Math.floor(baseLives * diffDef.livesMult);
-    let enemyHpMult = diffDef.enemyHpMult || 1.0;
+    const enemyHpMult = mission.hp ?? diffDef.enemyHpMult ?? 1.0;
     let enemySpeedMult = 1.0;
     let cashEarnMult = 1.0;
     let allowedTowerClasses = null;
@@ -163,6 +292,9 @@ export class Game {
     this.gs = {
       // Core state
       state: 'playing', // playing | paused | gameOver | victory
+      mode,
+      chapter: mission.chapter,
+      spawn: mode === 'sandbox' ? { type: 'grunt', count: 5, path: 0, level: 0 } : null,
       lives: savedState ? savedState.lives : startLives,
       initialLives: startLives,
       cash: savedState ? savedState.cash : startCash,
@@ -349,29 +481,31 @@ export class Game {
 
     // Start wave prep (at the saved wave or wave 0)
     this.waveSystem.startPrep(this.gs);
+    if (mode === 'arena') this.gs.bossWarningTimer = 4;
 
     // Clear particle and floating text pools
     this.particles.clear();
     clearFloatingTexts();
 
     // Clear the active save now that we've loaded it
-    if (savedState && this.api.progress) {
+    if (mode === 'classic' && savedState && this.api.progress) {
       this.api.progress.save('_save_' + mapDef.id, { cleared: true });
     }
 
     // Kill callback — particles, floating text, sound
     this.gs.onEnemyKill = (enemy, cashReward) => {
+      const boss = ENEMY_TYPES[enemy.type]?.isBoss;
       playEnemyDeath(enemy.type);
       emitExplosion(this.particles, enemy.x, enemy.y, {
         color: enemy.color,
-        count: enemy.type === 'boss' ? 40 : 12,
-        speed: enemy.type === 'boss' ? 250 : 150,
-        size: enemy.type === 'boss' ? 8 : 5,
+        count: boss ? 40 : 12,
+        speed: boss ? 250 : 150,
+        size: boss ? 8 : 5,
       });
-      if (enemy.type === 'boss') {
+      if (boss) {
         emitSparkle(this.particles, enemy.x, enemy.y, { color: '#ffd700', count: 15 });
       }
-      floatCash(enemy.x, enemy.y, cashReward);
+      if (mode !== 'sandbox' && cashReward > 0) floatCash(enemy.x, enemy.y, cashReward);
     };
   }
 
@@ -379,6 +513,17 @@ export class Game {
     if (this.paused) return;
     const gs = this.gs;
     if (!gs) return;
+
+    if (gs.state === 'editor') {
+      this.editor.update(dt, this.input);
+      this.input.update();
+      return;
+    }
+    if (gs.state === 'hub' || gs.state === 'campaign' || gs.dialog) {
+      this.handleDeckInput();
+      this.input.update();
+      return;
+    }
 
     // Map selection screen
     if (gs.state === 'mapSelect') {
@@ -395,8 +540,14 @@ export class Game {
     }
 
     if (gs.state === 'gameOver' || gs.state === 'victory') {
-      // Still handle input for game over screen
-      this.handleGameOverInput();
+      if (gs.outro > 0) {
+        gs.outro -= dt;
+        gs.gameTime += dt;
+        this.particles.update(dt);
+        updateFloatingTexts(dt);
+        updateEffects(dt, gs);
+      } else if (gs.mode === 'classic') this.handleGameOverInput();
+      else this.handleDeckInput();
       this.input.update();
       return;
     }
@@ -407,7 +558,7 @@ export class Game {
     this.handleInput();
 
     // In-game pause — input still processed so P can unpause
-    if (gs.gamePaused) {
+    if (this.gs !== gs || gs.gamePaused) {
       this.input.update();
       return;
     }
@@ -444,9 +595,9 @@ export class Game {
     if (gs.bossWarningTimer > 0) gs.bossWarningTimer -= effectiveDt;
 
     // --- Check Wave Complete ---
-    if (gs.wavePhase === 'active' && this.waveSystem.isWaveComplete(gs)) {
+    if (gs.lives > 0 && gs.wavePhase === 'active' && this.waveSystem.isWaveComplete(gs)) {
       // Calculate wave bonus before advancing
-      const waveDef = WAVES[gs.currentWave];
+      const waveDef = gs.waveDef;
       const waveBonus = waveDef ? Math.floor(waveDef.bonus * (gs.cashMultiplier || 1.0)) : 0;
 
       const result = this.waveSystem.completeWave(gs);
@@ -459,6 +610,7 @@ export class Game {
       if (result === 'victory') {
         gs.state = 'victory';
         gs.gameResult = 'victory';
+        gs.outro = waveDef?.groups.some(g => ENEMY_TYPES[g.type]?.isBoss) ? 1.1 : 0;
         playVictory();
         // Victory explosion at center
         emitExplosion(this.particles, config.gameArea.w / 2, config.height / 2, {
@@ -467,17 +619,24 @@ export class Game {
         emitSparkle(this.particles, config.gameArea.w / 2, config.height / 2, {
           color: '#00d4ff', count: 30,
         });
-        this.checkAchievements();
-        this.saveProgress();
-        this.clearGameSave(gs.mapDef?.id);
+        if (gs.mode === 'classic') {
+          this.checkAchievements();
+          this.saveProgress();
+        } else if (gs.mode === 'story') {
+          const stars = this.api.progress?.load(STORY_KEY)?.stars ?? {};
+          gs.rating = gs.lives === gs.initialLives ? 3 : gs.lives >= gs.initialLives / 2 ? 2 : 1;
+          const id = gs.mapDef.id;
+          this.api.progress?.save(STORY_KEY, { stars: { ...stars, [id]: Math.max(stars[id] || 0, gs.rating) } });
+        }
       } else {
         // Auto-save progress between waves
         this.saveActiveGame();
+        if (gs.mode === 'endless') this.recordEndlessBest();
         // Check if next wave is a boss wave → warning
-        const nextWaveDef = WAVES[gs.currentWave];
-        if (nextWaveDef && nextWaveDef.groups.some(g => g.type === 'boss')) {
+        const nextWaveDef = gs.waveDef;
+        if (nextWaveDef && nextWaveDef.groups.some(g => ENEMY_TYPES[g.type]?.isBoss)) {
           playBossWarning();
-          gs.bossWarningTimer = 2.0;
+          gs.bossWarningTimer = 4;
         }
       }
     }
@@ -494,9 +653,10 @@ export class Game {
       gs.state = 'gameOver';
       gs.gameResult = 'defeat';
       playGameOver();
-      this.checkAchievements();
-      this.saveProgress();
-      this.clearGameSave(gs.mapDef?.id);
+      if (gs.mode === 'classic') {
+        this.checkAchievements();
+        this.saveProgress();
+      } else if (gs.mode === 'endless') this.recordEndlessBest();
     }
 
     // Track no lives lost (compare against difficulty-adjusted starting lives)
@@ -505,6 +665,10 @@ export class Game {
     }
 
     // Achievement checks during play
+    if (gs.mode !== 'classic') {
+      this.input.update();
+      return;
+    }
     const ach = this.api.achievements;
     if (gs.enemiesKilled > 0) ach.unlock('td-first-blood');
     if (gs.enemiesKilled >= 100) ach.unlock('td-100-kills');
@@ -523,6 +687,14 @@ export class Game {
     if (gs.currentWave >= 30 && (gs.difficulty === 'hard' || gs.difficulty === 'expert')) ach.unlock('td-survivor');
 
     this.input.update();
+  }
+
+  recordEndlessBest() {
+    const gs = this.gs;
+    const id = gs.mapDef.id;
+    const best = this.api.progress?.load(ENDLESS_KEY)?.[id] || 0;
+    gs.endlessBest = Math.max(best, gs.currentWave);
+    if (gs.endlessBest > best) this.api.progress?.save(ENDLESS_KEY, { [id]: gs.endlessBest });
   }
 
   handleInput() {
@@ -556,6 +728,8 @@ export class Game {
         gs.selectedHero = null;
       } else if (gs.selectedHeroType) {
         gs.selectedHeroType = null;
+      } else if (gs.mode !== 'classic') {
+        this.showDialog('pause');
       } else {
         // Save active game state for resume + save stats
         this.saveActiveGame();
@@ -634,13 +808,14 @@ export class Game {
 
     // R — reset game
     if (this.input.isPressed('KeyR') || this.input.isPressed('r')) {
-      this.startGame(this.gs.mapDef);
+      this.restart();
       return;
     }
 
     // P — pause toggle
     if (this.input.isPressed('KeyP') || this.input.isPressed('p')) {
-      gs.gamePaused = !gs.gamePaused;
+      this.showDialog('pause');
+      return;
     }
 
     // --- Tooltip hover detection ---
@@ -651,9 +826,9 @@ export class Game {
     // click (hold finger 400ms to peek, lift to dismiss — no selection fires).
     gs.tooltip = null;
 
-    if (this.input.isHovering()) {
+    if (this.input.isHovering() && (!this.touch || this.input.isTouchActive())) {
       // 1. Sidebar tower button hover
-      const hoveredBtn = getHoveredTowerButton(mx, my);
+      const hoveredBtn = !gs.selectedTower && !gs.selectedHero && getHoveredTowerButton(mx, my, gs);
       if (hoveredBtn) {
         const lines = buildTowerButtonTooltip(hoveredBtn);
         if (lines) gs.tooltip = { x: mx, y: my, lines };
@@ -696,8 +871,8 @@ export class Game {
       if (bonus > 0) floatWaveBonus(config.gameArea.w / 2, 80, bonus);
       return;
     }
-    if (hudResult === 'reset') {
-      this.startGame(this.gs.mapDef);
+    if (typeof hudResult === 'string') {
+      this.showDialog(hudResult);
       return;
     }
     if (hudResult) return;
@@ -705,7 +880,10 @@ export class Game {
     // Tower panel click (includes hero section)
     const panelResult = handleTowerPanelClick(x, y, gs);
     if (panelResult) {
-      if (panelResult.action === 'selectTower') {
+      if (panelResult.action === 'deselect') {
+        gs.selectedTower = gs.selectedHero = gs.selectedHeroType = gs.selectedTowerType = null;
+        gs.sidebarScrollY = 0;
+      } else if (panelResult.action === 'selectTower') {
         gs.selectedTowerType = panelResult.towerType;
         gs.selectedTower = null;
         gs.selectedHero = null;
@@ -747,7 +925,7 @@ export class Game {
         if (success) {
           playUpgrade();
           emitSparkle(this.particles, tower.x, tower.y, { color: tower.color, count: 10 });
-          floatSpend(tower.x, tower.y, cashBefore - gs.cash);
+          if (Number.isFinite(cashBefore)) floatSpend(tower.x, tower.y, cashBefore - gs.cash);
         }
       } else if (panelResult.action === 'activateTowerAbility' && gs.selectedTower) {
         const activated = this.towerSystem.activateAbility(gs.selectedTower, gs);
@@ -804,7 +982,7 @@ export class Game {
           if (tower) {
             playPlaceTower();
             emitSparkle(this.particles, tower.x, tower.y, { color: tower.color, count: 8 });
-            floatSpend(tower.x, tower.y, def.baseCost);
+            if (gs.mode !== 'sandbox') floatSpend(tower.x, tower.y, def.baseCost);
           }
         }
         return;
@@ -818,7 +996,7 @@ export class Game {
           if (hero) {
             playPlaceTower();
             emitSparkle(this.particles, hero.x, hero.y, { color: '#ff00ff', count: 10 });
-            floatSpend(hero.x, hero.y, def.cost);
+            if (gs.mode !== 'sandbox') floatSpend(hero.x, hero.y, def.cost);
             gs.selectedHeroType = null;
           }
         }
@@ -845,9 +1023,8 @@ export class Game {
     // Update hover
     this.gs.hoveredMapIndex = getHoveredMapIndex(mx, my);
 
-    // Escape — exit to arcade menu
-    if (this.input.isPressed('Escape')) {
-      this.api.exitToMenu();
+    if (this.input.isPressed('Escape') || (mouse.clicked && mx >= 39 && mx <= 184 && my >= 24 && my <= 78)) {
+      this.gs = { state: 'hub' };
       return;
     }
 
@@ -855,6 +1032,10 @@ export class Game {
     if (mouse.clicked) {
       const selectedMap = handleMapSelectClick(mx, my);
       if (selectedMap) {
+        if (this.gs.mode && this.gs.mode !== 'classic') {
+          this.startGame(selectedMap, null, 'medium', null, this.gs.mode);
+          return;
+        }
         // Go to difficulty select instead of starting game directly
         this.gs = {
           state: 'difficultySelect',
@@ -881,8 +1062,7 @@ export class Game {
 
     // Escape — back to map select
     if (this.input.isPressed('Escape')) {
-      this.gs = { state: 'mapSelect', hoveredMapIndex: -1 };
-      resetMapSelectScroll();
+      this.openMaps();
       return;
     }
 
@@ -890,8 +1070,7 @@ export class Game {
     if (mouse.clicked) {
       const result = handleDifficultyClick(mx, my, mapProgress);
       if (result === 'back') {
-        this.gs = { state: 'mapSelect', hoveredMapIndex: -1 };
-        resetMapSelectScroll();
+        this.openMaps();
       } else if (result && result.challenge) {
         // Start a challenge mode
         const chalDef = CHALLENGE_DEFS[result.challenge];
@@ -924,8 +1103,7 @@ export class Game {
         this.startGame(this.gs.mapDef, null, this.gs.difficulty || 'medium', this.gs.challenge);
       } else if (result === 'mapSelect') {
         stopMusic();
-        this.gs = { state: 'mapSelect', hoveredMapIndex: -1 };
-        resetMapSelectScroll();
+        this.openMaps();
       } else if (result === 'exit') {
         stopMusic();
         this.api.exitToMenu();
@@ -948,10 +1126,13 @@ export class Game {
 
     clearCanvas(ctx, config.width, config.height);
 
+    if (gs.state === 'hub' || gs.state === 'campaign') return renderDeck(ctx, gs);
+    if (gs.state === 'editor') return this.editor.render(ctx);
+
     // Map selection screen
     if (gs.state === 'mapSelect') {
       const mapProgress = this.api.progress ? this.api.progress.load() : {};
-      renderMapSelect(ctx, gs.hoveredMapIndex, mapProgress);
+      renderMapSelect(ctx, gs.hoveredMapIndex, mapProgress, gs.mode);
       return;
     }
 
@@ -966,6 +1147,7 @@ export class Game {
 
     // Map (cached background + hover + range)
     renderMap(ctx, gs);
+    renderLaneIndicators(ctx, gs);
 
     // Enemies
     renderEnemies(ctx, gs);
@@ -997,41 +1179,25 @@ export class Game {
     // Tooltip
     renderTooltip(ctx, gs);
 
-    // Boss wave warning flash
-    if (gs.bossWarningTimer > 0) {
-      const alpha = Math.min(1, gs.bossWarningTimer) * (0.5 + 0.5 * Math.sin(Date.now() * 0.01));
+    // Give the player a countermeasure and the correct lane before the boss arrives.
+    if (gs.bossWarningTimer > 0 && gs.wavePhase === 'prep' && !gs.dialog) {
+      const group = gs.waveDef.groups.find(g => ENEMY_TYPES[g.type]?.isBoss);
+      const def = ENEMY_TYPES[group.type];
+      const lane = gs.paths.length > 1 ? `  /  LANE ${group.path + 1}` : '';
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#000000';
-      ctx.font = 'bold 28px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('⚠ BOSS INCOMING ⚠', config.gameArea.w / 2 + 2, 72);
-      ctx.fillStyle = '#ff4444';
-      ctx.fillText('⚠ BOSS INCOMING ⚠', config.gameArea.w / 2, 70);
+      ctx.globalAlpha = Math.min(1, gs.bossWarningTimer * 2);
+      roundedRect(ctx, 130, 52, 500, 61, 12, '#130f23ed', '#ff9561', 1.5);
+      const opts = { align: 'center', baseline: 'middle', maxWidth: 470 };
+      drawText(ctx, `INCOMING  /  ${def.name.toUpperCase()}${lane}`, 380, 71, {
+        ...opts, font: 'bold 17px sans-serif', color: '#ffbc7f',
+      });
+      drawText(ctx, def.hint, 380, 95, { ...opts, font: '15px sans-serif', color: '#fbf2ff' });
       ctx.restore();
     }
 
-    // In-game pause overlay
-    if (gs.gamePaused) {
-      ctx.fillStyle = 'rgba(0,0,0,0.5)';
-      ctx.fillRect(0, 0, config.width, config.height);
-      ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 36px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PAUSED', config.width / 2, config.height / 2);
-      ctx.font = '14px monospace';
-      ctx.fillStyle = '#8892b0';
-      ctx.fillText('Press P to resume', config.width / 2, config.height / 2 + 40);
-      ctx.restore();
-    }
-
-    // Game over overlay
-    if (gs.state === 'gameOver' || gs.state === 'victory') {
-      renderGameOver(ctx, gs);
-    }
+    if (gs.outro > 0) return;
+    if (gs.dialog || (gs.gameResult && gs.mode !== 'classic')) renderDeck(ctx, gs);
+    else if (gs.gameResult) renderGameOver(ctx, gs);
   }
 
   pause() {
@@ -1046,10 +1212,13 @@ export class Game {
 
   destroy() {
     stopMusic(0.5);
+    this.editor?.destroy();
+    this.canvas?.removeEventListener('pointerdown', this.notePointer);
+    this.canvas?.removeEventListener('pointermove', this.notePointer);
     if (this.input) this.input.destroy();
     if (this.canvas) this.canvas.style.cursor = 'default';
     const gs = this.gs;
-    if (gs) {
+    if (gs?.mode === 'classic' && gs.mapDef) {
       this.api.scores.submit(gs.wave, {
         kills: gs.enemiesKilled,
         towersBuilt: gs.towersBuilt,
@@ -1063,12 +1232,16 @@ export class Game {
   }
 
   setState(state) {
-    if (state) this.gs = state;
+    if (state) {
+      this.gs = state;
+      if (state.mapDef && !state.mode) state.mode = 'classic';
+    }
   }
 
   // --- Achievement Checks ---
   checkAchievements() {
     const gs = this.gs;
+    if (gs.mode !== 'classic') return;
     if (!this.api || !this.api.achievements) {
       console.error('[ACHIEVEMENTS] api.achievements missing!');
       return;
@@ -1147,7 +1320,7 @@ export class Game {
           }
           if (totalChallenges >= 5) unlock('td-challenge-5');
         }
-      } catch (e) { /* ignore localStorage errors */ }
+      } catch { /* ignore localStorage errors */ }
     }
 
     // Playstyle (checked anytime)
@@ -1188,7 +1361,7 @@ export class Game {
 
   // --- Save active game state (for resume on re-entry) ---
   saveActiveGame() {
-    if (!this.api.progress) return;
+    if (!this.api.progress || this.gs.mode !== 'classic') return;
     const gs = this.gs;
     const mapId = gs.mapDef?.id;
     if (!mapId) return;
@@ -1202,14 +1375,14 @@ export class Game {
 
   // --- Clear active game save ---
   clearGameSave(mapId) {
-    if (!this.api.progress) return;
+    if (!this.api.progress || this.gs.mode !== 'classic') return;
     if (!mapId) return;
     this.api.progress.save('_save_' + mapId, { cleared: true });
   }
 
   // --- Save Game Progress (stats) ---
   saveProgress() {
-    if (!this.api.progress) return;
+    if (!this.api.progress || this.gs.mode !== 'classic') return;
     const gs = this.gs;
     if (gs._progressSaved) return; // Prevent double-save
     const mapId = gs.mapDef?.id;

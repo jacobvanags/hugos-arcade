@@ -1,13 +1,15 @@
 /**
  * Projectile movement, hit detection, and effects.
  */
-import { vecDist, vecSub, vecNormalize, vecAngle } from '../../../shared/math-utils.js';
+import { vecDist, vecAngle } from '../../../shared/math-utils.js';
 import { spawnExplosion, spawnSlowRing } from '../rendering/effects-renderer.js';
 import { playImpact } from '../sounds/td-sounds.js';
+import { igniteClouds, leaveVenomCloud, mortarDamage, primeFrost, updateCombos } from './tower-combos.js';
 
 export function createProjectileSystem() {
   return {
     update(dt, gs) {
+      updateCombos(dt, gs);
       for (let i = gs.projectiles.length - 1; i >= 0; i--) {
         const p = gs.projectiles[i];
         if (!p.alive) {
@@ -16,7 +18,7 @@ export function createProjectileSystem() {
         }
 
         // Find current target position (may have moved)
-        const target = gs.enemies.find(e => e.id === p.targetId && e.hp > 0);
+        const target = gs.enemies.find(e => e.id === p.targetId && e.hp > 0 && !e.burrowed);
 
         if (p.homing && target) {
           // Homing missile: turn toward target
@@ -36,9 +38,13 @@ export function createProjectileSystem() {
           p.angle = vecAngle(p, { x: p.targetX, y: p.targetY });
         }
 
-        // Move
-        p.x += Math.cos(p.angle) * p.speed * dt;
-        p.y += Math.sin(p.angle) * p.speed * dt;
+        // Lobbed rounds still detonate at the last known position if
+        // another tower kills the target in flight.
+        const lobbed = p.sourceType === 'mortar' || p.sourceType === 'plasma';
+        const step = p.speed * dt;
+        const arrived = lobbed && Math.hypot(p.targetX - p.x, p.targetY - p.y) <= step;
+        p.x = arrived ? p.targetX : p.x + Math.cos(p.angle) * step;
+        p.y = arrived ? p.targetY : p.y + Math.sin(p.angle) * step;
 
         // Check bounds (remove if way off screen)
         if (p.x < -50 || p.x > 1100 || p.y < -50 || p.y > 800) {
@@ -48,7 +54,7 @@ export function createProjectileSystem() {
 
         // Hit detection
         const hitEnemy = this.checkHit(p, gs.enemies);
-        if (hitEnemy) {
+        if (hitEnemy || arrived) {
           this.onHit(p, hitEnemy, gs);
         }
       }
@@ -86,7 +92,7 @@ export function createProjectileSystem() {
 
     checkHit(projectile, enemies) {
       for (const e of enemies) {
-        if (e.hp <= 0) continue;
+        if (e.hp <= 0 || e.burrowed) continue;
         if (projectile.hitEnemies.includes(e.id)) continue;
         const dist = vecDist(projectile, e);
         if (dist < e.size + projectile.size) {
@@ -97,59 +103,37 @@ export function createProjectileSystem() {
     },
 
     onHit(projectile, enemy, gs) {
-      projectile.hitEnemies.push(enemy.id);
+      if (enemy) projectile.hitEnemies.push(enemy.id);
+      const { sourceType, splashRadius, damage, slowFactor, slowDuration, dotDps, dotDuration } = projectile;
 
-      // Impact sound (splash projectiles get bigger impact sounds)
-      if (projectile.splashRadius > 0) {
+      if (splashRadius > 0) {
         playImpact(projectile.type);
+        spawnExplosion(gs, projectile.x, projectile.y, splashRadius, projectile.color);
+        if (slowFactor > 0) spawnSlowRing(gs, projectile.x, projectile.y, splashRadius);
       }
 
-      // Apply damage with armor pierce
-      const ap = projectile.armorPierce || 0;
-      const killed = gs.enemySystem.damageEnemy(enemy, projectile.damage, gs, ap);
-
-      // Spawn visual effects
-      if (projectile.splashRadius > 0) {
-        // Splash explosion effect
-        spawnExplosion(gs, projectile.x, projectile.y, projectile.splashRadius, projectile.color);
-
-        // Splash damage to nearby enemies
-        for (const e of gs.enemies) {
-          if (e === enemy || e.hp <= 0) continue;
-          if (vecDist(projectile, e) <= projectile.splashRadius) {
-            gs.enemySystem.damageEnemy(e, projectile.damage * 0.5, gs, ap);
-          }
+      // Snapshot before damageEnemy removes kills from gs.enemies.
+      const splash = splashRadius > 0 && gs.enemies.filter(e =>
+        e !== enemy && e.hp > 0 && !e.burrowed && vecDist(projectile, e) <= splashRadius);
+      const hit = (e, fraction) => {
+        let amount = damage * fraction;
+        if (sourceType === 'mortar') amount = mortarDamage(gs, e, amount);
+        if (gs.enemySystem.damageEnemy(e, amount, gs, projectile.armorPierce || 0)) return;
+        if (dotDps > 0 && dotDuration > 0) {
+          gs.enemySystem.applyDot(e, dotDps * fraction, dotDuration);
         }
-      }
-
-      // DOT effect (Venom Spitter)
-      if (projectile.dotDps > 0 && projectile.dotDuration > 0) {
-        gs.enemySystem.applyDot(enemy, projectile.dotDps, projectile.dotDuration);
-        // Apply DOT to splash targets too
-        if (projectile.splashRadius > 0) {
-          for (const e of gs.enemies) {
-            if (e === enemy || e.hp <= 0) continue;
-            if (vecDist(projectile, e) <= projectile.splashRadius) {
-              gs.enemySystem.applyDot(e, projectile.dotDps * 0.5, projectile.dotDuration);
-            }
-          }
+        if (slowFactor > 0 && slowDuration > 0) {
+          gs.enemySystem.slowEnemy(e, slowFactor, slowDuration);
+          if (sourceType === 'cryo') primeFrost(e, slowDuration);
         }
-      }
+      };
+      if (enemy) hit(enemy, 1);
+      if (splash) for (const e of splash) hit(e, 0.5);
 
-      // Slow effect
-      if (projectile.slowFactor > 0 && projectile.slowDuration > 0) {
-        gs.enemySystem.slowEnemy(enemy, projectile.slowFactor, projectile.slowDuration);
-
-        // Visual slow ring
-        if (projectile.splashRadius > 0) {
-          spawnSlowRing(gs, projectile.x, projectile.y, projectile.splashRadius);
-          for (const e of gs.enemies) {
-            if (e === enemy || e.hp <= 0) continue;
-            if (vecDist(projectile, e) <= projectile.splashRadius) {
-              gs.enemySystem.slowEnemy(e, projectile.slowFactor, projectile.slowDuration);
-            }
-          }
-        }
+      // Mortars and plasma share a projectile sprite/type, not an element.
+      if (sourceType === 'venom' && dotDps > 0) leaveVenomCloud(gs, projectile);
+      if (sourceType === 'plasma') {
+        igniteClouds(gs, projectile, splashRadius, damage);
       }
 
       // Pierce

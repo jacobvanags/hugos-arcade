@@ -1,8 +1,7 @@
 import { useState, useCallback, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { AchievementProvider } from './context/AchievementContext';
-import Sidebar from './components/Sidebar';
 import AchievementToast from './components/AchievementToast';
 import RotatePrompt from './components/RotatePrompt';
 import Home from './pages/Home';
@@ -22,7 +21,8 @@ const GAME_COMPONENTS = {
 };
 
 function ArcadeShell() {
-  const { hasActiveProfile } = usePlayer();
+  const { hasActiveProfile, listProfiles } = usePlayer();
+  const { pathname } = useLocation();
   const [activeGame, setActiveGame] = useState(null);
 
   const handlePlayGame = useCallback((game) => {
@@ -34,8 +34,9 @@ function ArcadeShell() {
     setActiveGame(null);
   }, []);
 
-  // If no profile is selected, show profile picker
-  if (!hasActiveProfile()) {
+  // The first visit opens directly into the room. Existing signed-out players
+  // still choose their profile before anything can change their progress.
+  if (!hasActiveProfile() && (pathname !== '/' || listProfiles().length)) {
     return <ProfileSelect />;
   }
 
@@ -59,13 +60,13 @@ function ArcadeShell() {
     );
   }
 
-  // Show the arcade launcher
+  if (pathname === '/') return <Home onPlayGame={handlePlayGame} />;
+
   return (
-    <div style={styles.shell}>
-      <Sidebar />
-      <main style={styles.main}>
+    <div className="room-overlay">
+      <main className="room-panel">
+        <Link className="room-back" to="/">‹ Arcade</Link>
         <Routes>
-          <Route path="/" element={<Home onPlayGame={handlePlayGame} />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/settings" element={<Settings />} />
@@ -92,17 +93,6 @@ export default function App() {
 }
 
 const styles = {
-  shell: {
-    display: 'flex',
-    height: '100vh',
-    width: '100vw',
-    overflow: 'hidden',
-    background: '#0a0a0f',
-  },
-  main: {
-    flex: 1,
-    overflow: 'hidden',
-  },
   loading: {
     display: 'flex',
     alignItems: 'center',

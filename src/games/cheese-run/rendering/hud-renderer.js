@@ -1,360 +1,140 @@
 import { config } from '../config.js';
-import { drawText } from '../../../shared/canvas-utils.js';
 import { getCurrentWeapon } from '../systems/player-system.js';
+import { box, button, contains, disc, label, touch, wedge } from './ui.js';
 
-// Touch devices see different menu prompts that match the on-screen buttons
-// (Jump instead of Enter, ✕ instead of Esc, ⏸ instead of P).
-const TOUCH = typeof window !== 'undefined' &&
-  ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
+const pauseButtons = { resume: [246, 303, 308, 52], auto: [246, 370, 148, 45], map: [406, 370, 148, 45] };
+const ink = '#17182df2';
+const pauseRect = [722, 9, 69, 45];
 
-/**
- * Renders the heads-up display (health, score, level info, weapon).
- */
-export function renderHUD(ctx, player, levelData, totalTime) {
-  const w = config.width;
-
-  // Semi-transparent top bar
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(0, 0, w, 32);
-
-  // Hearts (HP)
-  for (let i = 0; i < (player.maxHP || config.player.maxHP); i++) {
-    const hx = 12 + i * 22;
-    const hy = 16;
-    ctx.fillStyle = i < player.hp ? '#FF4466' : '#444';
-    drawHeart(ctx, hx, hy, 8);
-  }
-
-  // Score
-  drawText(ctx, `Score: ${player.score}`, w / 2, 10, {
-    color: '#FFD700',
-    font: 'bold 14px monospace',
-    align: 'center',
-  });
-
-  // Level name
-  drawText(ctx, `${levelData.name}`, w / 2, 24, {
-    color: '#AAA',
-    font: '10px monospace',
-    align: 'center',
-  });
-
-  // Cats defeated
-  drawText(ctx, `Cats: ${player.catsDefeated}`, w - 12, 12, {
-    color: '#FF8844',
-    font: '12px monospace',
-    align: 'right',
-  });
-
-  // ─── Weapon bar (bottom of screen) ───
-  if (player.weapons.length > 0) {
-    renderWeaponBar(ctx, player, totalTime);
-  }
+export function pauseRequested(input) {
+  const m = input.getMouse();
+  return input.isPressed('KeyP') || (!touch && m.clicked && contains(pauseRect, m.x, m.y));
 }
 
-function renderWeaponBar(ctx, player, totalTime) {
-  const w = config.width;
-  const barY = config.height - 36;
-  const slotW = 60;
-  const gap = 4;
-  const totalW = player.weapons.length * (slotW + gap) - gap;
-  const startX = (w - totalW) / 2;
-
-  // Background
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(startX - 6, barY - 4, totalW + 12, 32);
-
-  for (let i = 0; i < player.weapons.length; i++) {
-    const weaponId = player.weapons[i];
-    const weaponDef = config.weapons[weaponId];
-    if (!weaponDef) continue;
-
-    const sx = startX + i * (slotW + gap);
-    const isActive = i === player.currentWeaponIdx;
-
-    // Slot background
-    ctx.fillStyle = isActive ? 'rgba(255,215,0,0.25)' : 'rgba(255,255,255,0.05)';
-    ctx.fillRect(sx, barY, slotW, 24);
-
-    // Active border
-    if (isActive) {
-      ctx.strokeStyle = '#FFD700';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(sx, barY, slotW, 24);
-    }
-
-    // Weapon color indicator
-    ctx.fillStyle = weaponDef.color;
-    ctx.fillRect(sx + 2, barY + 2, 4, 20);
-
-    // Weapon name (short)
-    drawText(ctx, weaponDef.name, sx + slotW / 2 + 2, barY + 9, {
-      color: isActive ? '#FFF' : '#888',
-      font: `${isActive ? 'bold ' : ''}8px monospace`,
-      align: 'center',
-    });
-
-    // Key hint
-    drawText(ctx, `${i + 1}`, sx + slotW - 6, barY + 19, {
-      color: '#555',
-      font: '7px monospace',
-      align: 'center',
-    });
-  }
+export function hitPause(x, y) {
+  return Object.keys(pauseButtons).find(k => contains(pauseButtons[k], x, y));
 }
 
-/**
- * Renders level complete overlay.
- */
-export function renderLevelComplete(ctx, score, levelName, totalTime, weaponUnlock) {
-  const w = config.width;
-  const h = config.height;
-
-  ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  ctx.fillRect(0, 0, w, h);
-
-  // Golden cheese icon
+export function renderGate(ctx, goal) {
   ctx.save();
-  ctx.translate(w / 2, h / 2 - 80);
-  ctx.rotate(Math.sin(totalTime * 2) * 0.2);
-  ctx.fillStyle = '#FFD700';
-  ctx.beginPath();
-  ctx.moveTo(-16, 12);
-  ctx.lineTo(0, -16);
-  ctx.lineTo(18, 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#DAA520';
-  ctx.beginPath();
-  ctx.arc(-3, 2, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(5, 5, 2.5, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.translate(goal.x + 16, goal.y + 16);
+  box(ctx, -18, -27, 36, 43, [18, 18, 2, 2], '#261d36', '#ffc574');
+  for (let i = -1; i <= 1; i++) box(ctx, i * 9 - 2, -21, 4, 35, 2, '#a695a8');
+  disc(ctx, 0, -8, 8, '#ffd675');
+  disc(ctx, 0, -8, 5, '#261d36');
+  box(ctx, -11, -6, 22, 16, 4, '#ffad51');
+  disc(ctx, 0, 1, 3, '#612f34');
   ctx.restore();
-
-  drawText(ctx, 'LEVEL COMPLETE!', w / 2, h / 2 - 30, {
-    color: '#FFD700',
-    font: 'bold 28px monospace',
-    align: 'center',
-    baseline: 'middle',
-  });
-
-  drawText(ctx, levelName, w / 2, h / 2, {
-    color: '#AAA',
-    font: '14px monospace',
-    align: 'center',
-  });
-
-  drawText(ctx, `Score: ${score}`, w / 2, h / 2 + 30, {
-    color: '#FFF',
-    font: 'bold 18px monospace',
-    align: 'center',
-  });
-
-  // Weapon unlock notification
-  if (weaponUnlock) {
-    const weaponDef = config.weapons[weaponUnlock];
-    if (weaponDef) {
-      const pulse = 0.7 + Math.sin(totalTime * 4) * 0.3;
-      ctx.globalAlpha = pulse;
-      drawText(ctx, 'NEW WEAPON UNLOCKED!', w / 2, h / 2 + 60, {
-        color: weaponDef.color,
-        font: 'bold 16px monospace',
-        align: 'center',
-      });
-      drawText(ctx, weaponDef.name, w / 2, h / 2 + 78, {
-        color: '#FFF',
-        font: '14px monospace',
-        align: 'center',
-      });
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  ctx.globalAlpha = 0.5 + Math.sin(totalTime * 3) * 0.3;
-  drawText(ctx, TOUCH ? 'Tap JUMP to continue' : 'Press ENTER to continue', w / 2, h / 2 + (weaponUnlock ? 110 : 70), {
-    color: '#8892b0',
-    font: '14px monospace',
-    align: 'center',
-  });
-  ctx.globalAlpha = 1;
 }
 
-/**
- * Renders game over overlay.
- */
-export function renderGameOver(ctx, score, totalTime) {
-  const w = config.width;
-  const h = config.height;
-
-  ctx.fillStyle = 'rgba(0,0,0,0.8)';
-  ctx.fillRect(0, 0, w, h);
-
-  drawText(ctx, 'GAME OVER', w / 2, h / 2 - 30, {
-    color: '#FF4444',
-    font: 'bold 36px monospace',
-    align: 'center',
-    baseline: 'middle',
-  });
-
-  drawText(ctx, `Score: ${score}`, w / 2, h / 2 + 10, {
-    color: '#FFF',
-    font: 'bold 18px monospace',
-    align: 'center',
-  });
-
-  ctx.globalAlpha = 0.5 + Math.sin(totalTime * 3) * 0.3;
-  drawText(ctx, TOUCH ? 'Tap JUMP to retry  |  ✕ to quit' : 'Press ENTER to retry  |  ESC to quit', w / 2, h / 2 + 50, {
-    color: '#8892b0',
-    font: '13px monospace',
-    align: 'center',
-  });
-  ctx.globalAlpha = 1;
-}
-
-/**
- * Renders the title / level select screen.
- */
-export function renderTitleScreen(ctx, unlockedLevels, selectedLevel, worlds, totalTime) {
-  const w = config.width;
-  const h = config.height;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#0a0a1a');
-  grad.addColorStop(1, '#1a1030');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  drawText(ctx, 'CHEESE RUN', w / 2, 60, {
-    color: '#FFD700',
-    font: 'bold 40px monospace',
-    align: 'center',
-  });
-
-  drawText(ctx, 'A Mouse on a Mission', w / 2, 90, {
-    color: '#B0B0B8',
-    font: '14px monospace',
-    align: 'center',
-  });
-
-  // Mouse preview
+function heart(ctx, x, y, filled) {
   ctx.save();
-  ctx.translate(w / 2, 130);
-  const bob = Math.sin(totalTime * 3) * 4;
-  ctx.translate(0, bob);
-  ctx.fillStyle = '#B0B0B8';
+  ctx.translate(x, y);
   ctx.beginPath();
-  ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2);
+  ctx.moveTo(0, 9);
+  ctx.bezierCurveTo(-21, -5, -5, -14, 0, -6);
+  ctx.bezierCurveTo(5, -14, 21, -5, 0, 9);
+  ctx.fillStyle = filled ? '#ff5974' : '#544760';
   ctx.fill();
-  ctx.fillStyle = '#E8A0B0';
-  ctx.beginPath();
-  ctx.ellipse(-8, -12, 5, 7, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(8, -12, 5, 7, 0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.arc(10, -2, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#555';
-  ctx.fillRect(14, -2, 10, 4);
+  if (filled) disc(ctx, -5, -5, 2, '#ffc2bc');
   ctx.restore();
+}
 
-  // Level select
-  let y = 180;
-  for (let wi = 0; wi < worlds.length; wi++) {
-    const world = worlds[wi];
-    drawText(ctx, world.name, w / 2, y, {
-      color: world.accentColor,
-      font: 'bold 16px monospace',
-      align: 'center',
-    });
-    y += 24;
-
-    for (let li = 0; li < 3; li++) {
-      const levelIdx = wi * 3 + li;
-      const isUnlocked = levelIdx < unlockedLevels;
-      const isSelected = levelIdx === selectedLevel;
-      const bx = w / 2 - 90 + li * 80;
-      const by = y;
-
-      if (isSelected) {
-        ctx.fillStyle = '#FFD700';
-        ctx.fillRect(bx - 25, by - 12, 50, 28);
-      } else if (isUnlocked) {
-        ctx.fillStyle = 'rgba(255,255,255,0.1)';
-        ctx.fillRect(bx - 25, by - 12, 50, 28);
-      } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.03)';
-        ctx.fillRect(bx - 25, by - 12, 50, 28);
-      }
-
-      drawText(ctx, isUnlocked ? `${levelIdx + 1}` : '?', bx, by, {
-        color: isSelected ? '#000' : isUnlocked ? '#FFF' : '#555',
-        font: 'bold 16px monospace',
-        align: 'center',
-        baseline: 'middle',
-      });
-    }
-    y += 48;
+export function renderHUD(ctx, game, locked, bonus = false) {
+  const { player: p, currentLevel: level, home, boss } = game;
+  ctx.save();
+  box(ctx, 10, 9, 703, 45, 15, ink);
+  for (let i = 0; i < p.maxHP; i++) heart(ctx, 32 + i * 24, 32, i < p.hp);
+  wedge(ctx, 172, 31, .9);
+  label(ctx, home.cheese, 190, 32, 17, '#ffe286', 'left');
+  label(ctx, level.name, 362, 31, 16);
+  label(ctx, p.score.toLocaleString() + ' pts', 571, 32, 15, '#ffdea1', 'right');
+  label(ctx, 'DASH', 643, 24, 12, '#a6f5f5');
+  box(ctx, 596, 36, 94, 6, 3, '#49405f');
+  const ratio = 1 - p.dashCooldown / config.player.dashCooldown;
+  if (ratio > 0) box(ctx, 596, 36, ratio * 94, 6, 3, p.dashCooldown ? '#609bad' : '#71ffea');
+  if (!touch) {
+    box(ctx, ...pauseRect, 14, ink);
+    label(ctx, 'P   Ⅱ', 757, 31, 14);
   }
 
-  // Controls
-  y = h - 80;
-  drawText(ctx, 'Arrows/WASD: Move  |  Double Jump  |  Wall Jump', w / 2, y, {
-    color: '#666',
-    font: '11px monospace',
-    align: 'center',
-  });
-  drawText(ctx, 'Z/X/Click: Shoot  |  Q/E or 1-4: Switch Weapon', w / 2, y + 16, {
-    color: '#666',
-    font: '11px monospace',
-    align: 'center',
-  });
-
-  ctx.globalAlpha = 0.5 + Math.sin(totalTime * 3) * 0.3;
-  drawText(ctx, TOUCH ? 'Tap JUMP to start' : 'Press ENTER to start', w / 2, h - 30, {
-    color: '#FFD700',
-    font: '14px monospace',
-    align: 'center',
-  });
-  ctx.globalAlpha = 1;
+  if (!bonus) {
+    const weapon = getCurrentWeapon(p);
+    ctx.save();
+    if (p.y - game.camera.y > 505 && Math.abs(p.x - game.camera.x - 400) < 155) ctx.globalAlpha = .2;
+    box(ctx, 277, 538, 246, 51, 17, ink);
+    label(ctx, `${weapon.name}${p.mod ? '  /  ' + p.mod : ''}`, 400, 554, 15, '#ffe6a4');
+    const mode = p.autoFire ? 'AUTO' : touch ? 'SHOOT' : 'Z  SHOOT';
+    label(ctx, `${mode}${p.weapons.length > 1 ? (touch ? '    •    SWAP' : '    •    Q / E  SWAP') : ''}`,
+      400, 575, 12, p.autoFire ? '#8cf3cb' : '#d7d3ed');
+    ctx.restore();
+    const target = locked && boss?.alive ? boss : level.goal;
+    const dx = target.x - p.x;
+    if (Math.abs(dx) > 335) {
+      const left = dx < 0;
+      const x = left ? 10 : 694;
+      box(ctx, x, 144, 96, 29, 12, ink);
+      label(ctx, `${left ? '◀  ' : ''}${locked ? 'Boss' : 'Exit'}${left ? '' : '  ▶'}`, x + 48, 158, 14,
+        locked ? '#ff958a' : '#ffe580');
+    }
+    if (game.currentLevelIdx === 0 && game.levelTime < 9) {
+      const hints = touch
+        ? ['Hold Jump for height', 'Jump again in the air', 'Dash through danger']
+        : ['Move with A / D or arrows', 'Hold Space • Jump twice', 'C / Shift to dodge • F for auto-fire'];
+      const hint = hints[Math.floor(game.levelTime / 3)];
+      const width = Math.min(358, hint.length * 8 + 36);
+      box(ctx, 400 - width / 2, 72, width, 34, 13, ink);
+      label(ctx, hint, 400, 89, 14);
+    }
+  }
+  ctx.restore();
 }
 
-/**
- * Renders pause overlay.
- */
-export function renderPause(ctx) {
-  const w = config.width;
-  const h = config.height;
-
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(0, 0, w, h);
-
-  drawText(ctx, 'PAUSED', w / 2, h / 2, {
-    color: '#FFF',
-    font: 'bold 48px monospace',
-    align: 'center',
-    baseline: 'middle',
-  });
-
-  drawText(ctx, TOUCH ? 'Tap ⏸ to resume  |  ✕ to quit' : 'Press P to resume  |  ESC to quit', w / 2, h / 2 + 40, {
-    color: '#888',
-    font: '14px monospace',
-    align: 'center',
-  });
+function card(ctx) {
+  ctx.fillStyle = '#070b21aa';
+  ctx.fillRect(0, 0, 800, 600);
+  box(ctx, 179, 142, 442, 325, 35, '#0d0c21');
+  box(ctx, 179, 133, 442, 325, 35, '#22223c', '#ffcb74');
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────
+export function renderPause(ctx, game) {
+  ctx.save();
+  card(ctx);
+  label(ctx, 'Paused', 400, 185, 35, '#ffe087');
+  label(ctx, touch ? 'Hold Jump for height. Tap again to double jump.' : 'A / D to move  •  Hold Space for height',
+    400, 233, 15);
+  label(ctx, touch ? 'Kick off walls or dash through danger.' : 'Jump twice, kick off walls or dodge with C.',
+    400, 260, 15, '#cdcee8');
+  const m = game.input.getMouse();
+  button(ctx, pauseButtons.resume, touch ? 'Keep playing' : 'Resume   P', m, '#ffd976', 20);
+  button(ctx, pauseButtons.auto, `Auto-fire: ${game.autoFire ? 'On' : 'Off'}`, m, game.autoFire ? '#81e8c5' : null);
+  button(ctx, pauseButtons.map, 'World map', m);
+  ctx.restore();
+}
 
-function drawHeart(ctx, x, y, size) {
-  ctx.beginPath();
-  ctx.moveTo(x, y + size * 0.3);
-  ctx.bezierCurveTo(x, y - size * 0.3, x - size, y - size * 0.3, x - size, y + size * 0.1);
-  ctx.bezierCurveTo(x - size, y + size * 0.6, x, y + size, x, y + size);
-  ctx.bezierCurveTo(x, y + size, x + size, y + size * 0.6, x + size, y + size * 0.1);
-  ctx.bezierCurveTo(x + size, y - size * 0.3, x, y - size * 0.3, x, y + size * 0.3);
-  ctx.fill();
+export function renderGameOver(ctx, game) {
+  ctx.save();
+  ctx.fillStyle = `rgba(15,16,44,${Math.sin(game.retryTimer / .62 * Math.PI) * .55})`;
+  ctx.fillRect(0, 0, 800, 600);
+  box(ctx, 262, 270, 276, 60, 20, ink);
+  label(ctx, game.checkpoint.lit ? 'Back to checkpoint!' : 'Back in a squeak!', 400, 300, 20, '#ffe087');
+  ctx.restore();
+}
+
+export function renderLevelComplete(ctx, game) {
+  ctx.save();
+  card(ctx);
+  ctx.save();
+  ctx.translate(400, 142 + 5 * Math.sin(game.totalTime * 3));
+  ctx.rotate(.12 * Math.sin(game.totalTime * 3));
+  wedge(ctx, 0, 0, 2.3);
+  ctx.restore();
+  label(ctx, game.currentLevelIdx === 17 ? 'The vault is yours!' : 'Level complete!', 400, 207, 33, '#ffe087');
+  label(ctx, game.currentLevel.name, 400, 248, 19);
+  label(ctx, `${game.player.score} points    •    +${game.runCheese} cheese`, 400, 289, 18, '#a0efd6');
+  const unlock = config.weapons[game.lastWeaponUnlock];
+  label(ctx, unlock ? `Unlocked: ${unlock.name}` : `${game.player.catsDefeated} cats defeated   •   ${game.levelTime.toFixed(1)}s`,
+    400, 327, 16, unlock ? '#ffcd61' : '#c4c9e6');
+  button(ctx, [269, 366, 262, 54], touch ? 'Back to map' : 'Back to map   ↵', game.input.getMouse(), '#ffd976', 18);
+  ctx.restore();
 }

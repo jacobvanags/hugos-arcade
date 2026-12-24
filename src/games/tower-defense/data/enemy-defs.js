@@ -142,6 +142,8 @@ export const ENEMY_TYPES = {
   // ─── BOSS TYPES ───
   boss: {
     name: 'Boss',
+    isBoss: true,
+    hint: 'Concentrate fire and slow it down.',
     baseHp: 634,
     speed: 25,
     armor: 2,
@@ -152,6 +154,8 @@ export const ENEMY_TYPES = {
   },
   veia: {
     name: 'Veia',
+    isBoss: true,
+    hint: 'Break her shield before she heals the convoy.',
     baseHp: 1500,
     speed: 18,
     armor: 5,
@@ -165,6 +169,8 @@ export const ENEMY_TYPES = {
   },
   titan: {
     name: 'Titan',
+    isBoss: true,
+    hint: 'Use armor piercing against its heavy hull.',
     baseHp: 750,
     speed: 15,
     armor: 12,
@@ -175,6 +181,8 @@ export const ENEMY_TYPES = {
   },
   phantom: {
     name: 'Phantom',
+    isBoss: true,
+    hint: 'Bring cloak detection to track it.',
     baseHp: 400,
     speed: 35,
     armor: 0,
@@ -186,6 +194,8 @@ export const ENEMY_TYPES = {
   },
   broodmother: {
     name: 'Broodmother',
+    isBoss: true,
+    hint: 'Splash damage clears her hatchlings.',
     baseHp: 500,
     speed: 20,
     armor: 3,
@@ -196,6 +206,63 @@ export const ENEMY_TYPES = {
     spawnsMinions: true,
     minionType: 'swarm',
     minionInterval: 3.0,
+  },
+  carrier: {
+    name: 'Carrier',
+    isBoss: true,
+    hint: 'Launches pairs of fast fighters. Cover the exit.',
+    baseHp: 1750, speed: 24, armor: 4, reward: 410, liveDrain: 40,
+    color: '#ffbb55', size: 29,
+  },
+  worm: {
+    name: 'Worm',
+    isBoss: true,
+    hint: 'Invulnerable underground. Slow it when it surfaces.',
+    baseHp: 1250, speed: 29, armor: 2, reward: 380, liveDrain: 40,
+    color: '#ff714d', size: 22,
+  },
+  hacker: {
+    name: 'Hacker',
+    isBoss: true,
+    hint: 'Disables nearby towers. Spread your defenses out.',
+    baseHp: 1350, speed: 27, armor: 1, reward: 400, liveDrain: 40,
+    color: '#d381ff', size: 25,
+  },
+  aegis: {
+    name: 'Aegis',
+    isBoss: true,
+    hint: 'Destroy the orbiting generator to expose its core.',
+    baseHp: 1450, speed: 23, armor: 3, reward: 440, liveDrain: 45,
+    color: '#45eeff', size: 24,
+  },
+  fortress: {
+    name: 'Fortress',
+    isBoss: true,
+    hint: 'Break the red plating and blue drive to weaken and slow it.',
+    baseHp: 2100, speed: 21, armor: 5, reward: 520, liveDrain: 50,
+    color: '#ff685b', size: 28,
+  },
+
+  // Spawned only by their respective bosses.
+  fighter: {
+    name: 'Fighter', internal: true,
+    baseHp: 30, speed: 100, armor: 0, reward: 3, liveDrain: 1,
+    color: '#ffd680', size: 8,
+  },
+  generator: {
+    name: 'Shield Generator', internal: true,
+    baseHp: 550, speed: 0, armor: 1, reward: 0, liveDrain: 0,
+    color: '#6cffff', size: 12,
+  },
+  plating: {
+    name: 'Fortress Plating', internal: true,
+    baseHp: 345, speed: 0, armor: 3, reward: 0, liveDrain: 0,
+    color: '#ff5747', size: 13,
+  },
+  drive: {
+    name: 'Fortress Drive', internal: true,
+    baseHp: 300, speed: 0, armor: 2, reward: 0, liveDrain: 0,
+    color: '#64bcff', size: 13,
   },
 };
 

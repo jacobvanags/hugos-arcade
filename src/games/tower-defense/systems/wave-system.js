@@ -2,10 +2,15 @@
  * Wave sequencing, spawning, and early-send mechanic.
  */
 import { WAVES } from '../data/wave-defs.js';
+import { ENEMY_TYPES } from '../data/enemy-defs.js';
+import { endlessWave } from '../data/missions.js';
 
-export function createWaveSystem() {
+export function createWaveSystem(waves = WAVES, mode = 'classic') {
   let spawnGroups = [];   // Active spawn groups for current wave
   let allSpawned = false;
+  const sandbox = mode === 'sandbox';
+  const endless = mode === 'endless';
+  const total = endless || sandbox ? Infinity : waves.length;
 
   return {
     /**
@@ -13,8 +18,15 @@ export function createWaveSystem() {
      */
     startPrep(gs) {
       const waveIndex = gs.currentWave; // 0-based for array index
-      if (waveIndex >= WAVES.length) return;
-      const waveDef = WAVES[waveIndex];
+      gs.totalWaves = total;
+      if (sandbox) {
+        gs.wavePhase = 'sandbox';
+        return;
+      }
+      if (waveIndex >= total) return;
+      if (endless) gs.enemySpeedMult = 1 + Math.min(1.25, waveIndex * 0.012);
+      const waveDef = endless ? endlessWave(waveIndex, gs.paths.length) : waves[waveIndex];
+      gs.waveDef = waveDef;
       gs.wavePhase = 'prep';
       gs.prepTimeLeft = waveDef.prepTime;
     },
@@ -24,9 +36,9 @@ export function createWaveSystem() {
      */
     startWave(gs) {
       const waveIndex = gs.currentWave;
-      if (waveIndex >= WAVES.length) return;
+      if (sandbox || waveIndex >= total) return;
 
-      const waveDef = WAVES[waveIndex];
+      const waveDef = gs.waveDef ?? waves[waveIndex];
       gs.wavePhase = 'active';
       allSpawned = false;
 
@@ -48,10 +60,28 @@ export function createWaveSystem() {
         remaining: g.count,
         interval: g.interval,
         path: g.path,
+        level: g.level ?? waveDef.level ?? waveIndex,
         delay: g.delay,
         timer: g.delay, // Delay before first spawn
         started: g.delay <= 0,
       }));
+    },
+
+    queueEnemies(gs, type, count, path, level) {
+      const def = ENEMY_TYPES[type];
+      if (!sandbox || !def || def.internal || !gs.paths[path] || !Number.isInteger(count) || count < 1) return false;
+      const cost = (key, n) => n * (ENEMY_TYPES[key].spawnCount || (ENEMY_TYPES[key].isBoss ? 12 : 1));
+      const pending = spawnGroups.reduce((sum, g) => sum + cost(g.type, g.remaining), 0);
+      if (gs.enemies.length + pending + cost(type, count) > 160) return false;
+      spawnGroups.push({ type, remaining: count, path, level, interval: 0.28, timer: 0, started: true });
+      return true;
+    },
+
+    clearSandbox(gs) {
+      if (!sandbox) return;
+      spawnGroups = [];
+      gs.enemies.length = gs.projectiles.length = 0;
+      for (const tower of gs.towers) tower.hackedUntil = 0;
     },
 
     /**
@@ -67,7 +97,7 @@ export function createWaveSystem() {
         return;
       }
 
-      if (gs.wavePhase !== 'active') return;
+      if (!sandbox && gs.wavePhase !== 'active') return;
 
       // Spawn enemies from groups
       let anyRemaining = false;
@@ -86,13 +116,15 @@ export function createWaveSystem() {
         }
 
         if (group.timer <= 0) {
-          gs.enemySystem.spawnEnemy(gs, group.type, group.path, gs.currentWave);
+          gs.enemySystem.spawnEnemy(gs, group.type, group.path, group.level);
           group.remaining--;
           group.timer += group.interval;
         }
       }
 
-      if (!anyRemaining) {
+      if (sandbox) {
+        if (spawnGroups.length) spawnGroups = spawnGroups.filter(g => g.remaining > 0);
+      } else if (!anyRemaining) {
         allSpawned = true;
       }
     },
@@ -101,14 +133,15 @@ export function createWaveSystem() {
      * Check if the current wave is fully complete.
      */
     isWaveComplete(gs) {
-      return allSpawned && gs.enemies.length === 0;
+      return !sandbox && allSpawned && gs.enemies.length === 0;
     },
 
     /**
      * Handle wave completion — award bonus, advance to next wave.
      */
     completeWave(gs) {
-      const waveDef = WAVES[gs.currentWave];
+      if (sandbox) return 'continue';
+      const waveDef = gs.waveDef ?? waves[gs.currentWave];
       if (waveDef) {
         const bonus = Math.floor(waveDef.bonus * (gs.cashMultiplier || 1.0));
         gs.cash += bonus;
@@ -129,7 +162,7 @@ export function createWaveSystem() {
       gs.currentWave++;
 
       // Check victory
-      if (gs.currentWave >= WAVES.length) {
+      if (gs.currentWave >= total) {
         return 'victory';
       }
 
@@ -151,7 +184,7 @@ export function createWaveSystem() {
 
     /** Total waves available */
     get totalWaves() {
-      return WAVES.length;
+      return total;
     },
   };
 }

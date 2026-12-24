@@ -135,17 +135,18 @@ function drawTowerIcon(ctx, x, y, towerKey, color, affordable) {
 // Layout constants
 const COLS = 2;
 const BTN_W = 104;
-const BTN_H = 26;
+const BTN_H = 42;
 const GAP_X = 8;
-const GAP_Y = 2;
-const CLASS_GAP = 8; // Extra gap between class sections
-const HEADER_H = 14; // Class header height
+const GAP_Y = 4;
+const CLASS_GAP = 4;
+const HEADER_H = 21;
 
 const SCROLL_SPEED = 30;
-const CONTENT_TOP = 38; // Y where scrollable content starts
+const CONTENT_TOP = 48; // Y where scrollable content starts
 
 /** Build the tower layout with class sections. Returns { sections, totalH } */
 function buildLayout(sb, gs) {
+  if (gs.selectedTower || gs.selectedHero) return { sections: [], totalH: 0 };
   const scrollY = gs.sidebarScrollY || 0;
   const startX = sb.x + 10;
   let y = CONTENT_TOP - scrollY;
@@ -187,23 +188,17 @@ function buildLayout(sb, gs) {
 export function renderTowerPanel(ctx, gs) {
   const sb = config.sidebar;
 
-  // Initialize scroll state
-  if (gs.sidebarScrollY == null) gs.sidebarScrollY = 0;
+  const inspecting = gs.selectedTower || gs.selectedHero;
+  if (gs.sidebarScrollY == null || inspecting) gs.sidebarScrollY = 0;
+  const picking = gs.selectedTowerType || gs.selectedHeroType;
 
-  // Title (fixed, not scrolled)
-  drawText(ctx, 'TOWERS', sb.x + sb.w / 2, 16, {
-    color: '#8892b0',
-    font: 'bold 12px monospace',
+  if (inspecting || picking) roundedRect(ctx, sb.x + 10, 4, sb.w - 20, 38, 8, '#142c44', '#2e5f80');
+  drawText(ctx, inspecting ? '‹  All towers' : picking ? '×  Cancel placement' : 'TOWERS', sb.x + sb.w / 2, 23, {
+    color: '#ade1ff',
+    font: 'bold 15px sans-serif',
     align: 'center',
     baseline: 'middle',
   });
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(sb.x + 12, 32);
-  ctx.lineTo(sb.x + sb.w - 12, 32);
-  ctx.stroke();
 
   // Build layout (positions are scroll-adjusted)
   const { sections, totalH } = buildLayout(sb, gs);
@@ -234,7 +229,7 @@ export function renderTowerPanel(ctx, gs) {
 
     drawText(ctx, cls.name, sb.x + 14, headerY + 4, {
       color: cls.color,
-      font: 'bold 9px monospace',
+      font: 'bold 12px sans-serif',
     });
 
     // Tower count badge
@@ -269,22 +264,21 @@ export function renderTowerPanel(ctx, gs) {
       drawTowerIcon(ctx, btn.x + 14, btn.y + BTN_H / 2, key, def.color, canAfford);
 
       // Name + cost on same line (compact)
-      const shortName = def.name.length > 8 ? def.name.substring(0, 7) + '.' : def.name;
-      drawText(ctx, shortName, btn.x + 28, btn.y + 7, {
-        color: canAfford ? '#e8e8e8' : '#555',
-        font: 'bold 8px monospace',
+      drawText(ctx, def.name, btn.x + 26, btn.y + 6, {
+        color: canAfford ? '#e8e8e8' : '#9296ac',
+        font: 'bold 13px sans-serif', maxWidth: 74,
       });
 
       // Cost
-      drawText(ctx, `$${def.baseCost}`, btn.x + 28, btn.y + 17, {
-        color: canAfford ? '#ffd700' : '#663300',
-        font: '8px monospace',
+      drawText(ctx, gs.mode === 'sandbox' ? 'Free' : `$${def.baseCost}`, btn.x + 26, btn.y + 22, {
+        color: canAfford ? '#ffd700' : '#c29362',
+        font: 'bold 12px sans-serif',
       });
 
       // Hotkey badge (first 10 towers) — hide on touch (no keyboard)
       if (btn.globalIdx < 10 && !TOUCH) {
         const hkX = btn.x + BTN_W - 14;
-        const hkY = btn.y + 4;
+        const hkY = btn.y + 21;
         const hkLabel = btn.globalIdx < 9 ? `${btn.globalIdx + 1}` : '0';
         roundedRect(ctx, hkX, hkY, 12, 12, 2,
           selected ? 'rgba(0,212,255,0.2)' : 'rgba(255,255,255,0.06)',
@@ -324,9 +318,7 @@ export function renderTowerPanel(ctx, gs) {
   // Update max scroll based on actual content bottom
   const visibleH = sb.h;
   const overflowPx = bottomY - visibleH;
-  if (overflowPx > 0) {
-    gs._sidebarMaxScroll = Math.max(gs._sidebarMaxScroll || 0, (gs.sidebarScrollY || 0) + overflowPx + 20);
-  }
+  gs._sidebarMaxScroll = inspecting ? 0 : Math.max(0, (gs.sidebarScrollY || 0) + overflowPx + 8);
 
   ctx.restore();
 
@@ -387,8 +379,8 @@ function renderSelectedTowerInfo(ctx, gs) {
 
   // Selected label
   drawText(ctx, 'SELECTED', sb.x + sb.w / 2, y, {
-    color: '#4a5568',
-    font: '8px monospace',
+    color: '#acb9d5',
+    font: '11px sans-serif',
     align: 'center',
   });
   y += 14;
@@ -396,10 +388,10 @@ function renderSelectedTowerInfo(ctx, gs) {
   // Tower name
   drawText(ctx, towerDef ? towerDef.name : t.type, sb.x + sb.w / 2, y, {
     color: t.color,
-    font: 'bold 11px monospace',
+    font: 'bold 17px sans-serif',
     align: 'center',
   });
-  y += 14;
+  y += 22;
 
   // Compact stats row
   const statParts = [];
@@ -422,8 +414,8 @@ function renderSelectedTowerInfo(ctx, gs) {
   }
   if (statParts.length > 0) {
     drawText(ctx, statParts.join(' | '), sb.x + sb.w / 2, y, {
-      color: '#6a7490',
-      font: '8px monospace',
+      color: '#b5c3db',
+      font: '12px sans-serif', maxWidth: 212,
       align: 'center',
     });
   }
@@ -435,24 +427,24 @@ function renderSelectedTowerInfo(ctx, gs) {
   else if (t.rampRate > 0) specialStat = { text: `RAMP +${t.rampRate}/s (max ${t.maxRamp})`, color: '#ff44ff' };
   else if (t.armorPierce > 0 && t.type !== 'railgun') specialStat = { text: `PIERCE ${t.armorPierce} armor`, color: '#ffaa44' };
   if (specialStat) {
-    y += 10;
+    y += 16;
     drawText(ctx, specialStat.text, sb.x + sb.w / 2, y, {
       color: specialStat.color,
-      font: '8px monospace',
+      font: '12px sans-serif',
       align: 'center',
     });
   }
 
   // Buffed indicator
   if (t.buffed) {
-    y += 12;
+    y += 16;
     drawText(ctx, '\u2605 BUFFED', sb.x + sb.w / 2, y, {
       color: '#00ff88',
-      font: 'bold 8px monospace',
+      font: 'bold 11px sans-serif',
       align: 'center',
     });
   }
-  y += 8;
+  y += 18;
 
   // --- Upgrade Panel ---
   gs._upgradeStartY = y;
@@ -463,7 +455,7 @@ function renderSelectedTowerInfo(ctx, gs) {
     const ability = towerDef.ability;
     y += 4;
 
-    roundedRect(ctx, sb.x + 8, y, sb.w - 16, 52, 5,
+    roundedRect(ctx, sb.x + 8, y, sb.w - 16, 86, 5,
       t.abilityActive ? 'rgba(255,200,0,0.08)' : 'rgba(100,120,200,0.06)',
       t.abilityActive ? 'rgba(255,200,0,0.25)' : 'rgba(100,120,200,0.15)',
       1
@@ -471,21 +463,21 @@ function renderSelectedTowerInfo(ctx, gs) {
 
     drawText(ctx, ability.name, sb.x + sb.w / 2, y + 10, {
       color: t.abilityActive ? '#ffd700' : '#aabbdd',
-      font: 'bold 9px monospace',
+      font: 'bold 13px sans-serif',
       align: 'center',
     });
 
     const desc = ability.description.length > 35 ? ability.description.substring(0, 33) + '..' : ability.description;
-    drawText(ctx, desc, sb.x + sb.w / 2, y + 21, {
-      color: '#6a7490',
-      font: '7px monospace',
+    drawText(ctx, desc, sb.x + sb.w / 2, y + 26, {
+      color: '#bdc9da',
+      font: '11px sans-serif', maxWidth: 210,
       align: 'center',
     });
 
     const barX = sb.x + 14;
-    const barY = y + 28;
+    const barY = y + 42;
     const barW = sb.w - 28;
-    const barH = 18;
+    const barH = 38;
 
     if (t.abilityActive) {
       const pct = t.abilityTimer / ability.duration;
@@ -512,9 +504,9 @@ function renderSelectedTowerInfo(ctx, gs) {
     } else {
       roundedRect(ctx, barX, barY, barW, barH, 3,
         'rgba(0,212,255,0.12)', 'rgba(0,212,255,0.35)', 1);
-      drawText(ctx, 'ACTIVATE [Q]', sb.x + sb.w / 2, barY + barH / 2, {
+      drawText(ctx, TOUCH ? 'ACTIVATE' : 'ACTIVATE [Q]', sb.x + sb.w / 2, barY + barH / 2, {
         color: '#00d4ff',
-        font: 'bold 9px monospace',
+        font: 'bold 14px sans-serif',
         align: 'center',
         baseline: 'middle',
       });
@@ -522,7 +514,7 @@ function renderSelectedTowerInfo(ctx, gs) {
 
     gs._towerAbilityBtnY = barY;
     gs._towerAbilityBtnH = barH;
-    y += 56;
+    y += 90;
   } else {
     gs._towerAbilityBtnY = null;
   }
@@ -533,15 +525,15 @@ function renderSelectedTowerInfo(ctx, gs) {
   // Targeting cycle button
   if (t.targetingMode) {
     gs._targetBtnY = y;
-    roundedRect(ctx, sb.x + 10, y, sb.w - 20, 24, 4,
+    roundedRect(ctx, sb.x + 10, y, sb.w - 20, 42, 7,
       'rgba(255,255,255,0.03)', 'rgba(255,255,255,0.08)', 1);
-    drawText(ctx, TOUCH ? `Target: ${t.targetingMode}` : `Target: ${t.targetingMode} [T]`, sb.x + sb.w / 2, y + 12, {
-      color: '#8892b0',
-      font: '10px monospace',
+    drawText(ctx, TOUCH ? `Target: ${t.targetingMode}` : `Target: ${t.targetingMode} [T]`, sb.x + sb.w / 2, y + 21, {
+      color: '#b9c9e0',
+      font: 'bold 14px sans-serif',
       align: 'center',
       baseline: 'middle',
     });
-    y += 28;
+    y += 49;
   }
 
   // Sell button (hidden in no-sell challenge)
@@ -555,20 +547,20 @@ function renderSelectedTowerInfo(ctx, gs) {
                   performance.now() < gs._sellConfirmUntil &&
                   gs._sellConfirmTower === t;
     if (armed) {
-      roundedRect(ctx, sb.x + 10, y, sb.w - 20, 24, 4,
+      roundedRect(ctx, sb.x + 10, y, sb.w - 20, 42, 7,
         'rgba(255,68,68,0.35)', 'rgba(255,120,120,0.7)', 2);
-      drawText(ctx, `Tap again to SELL ($${sellValue})`, sb.x + sb.w / 2, y + 12, {
+      drawText(ctx, `Tap again to SELL ($${sellValue})`, sb.x + sb.w / 2, y + 21, {
         color: '#fff',
-        font: 'bold 10px monospace',
+        font: 'bold 14px sans-serif',
         align: 'center',
         baseline: 'middle',
       });
     } else {
-      roundedRect(ctx, sb.x + 10, y, sb.w - 20, 24, 4,
+      roundedRect(ctx, sb.x + 10, y, sb.w - 20, 42, 7,
         'rgba(255,68,68,0.08)', 'rgba(255,68,68,0.2)', 1);
-      drawText(ctx, TOUCH ? `Sell ($${sellValue})` : `Sell ($${sellValue}) [S]`, sb.x + sb.w / 2, y + 12, {
-        color: '#ff4444',
-        font: '10px monospace',
+      drawText(ctx, TOUCH ? `Sell ($${sellValue})` : `Sell ($${sellValue}) [S]`, sb.x + sb.w / 2, y + 21, {
+        color: '#ff907e',
+        font: 'bold 14px sans-serif',
         align: 'center',
         baseline: 'middle',
       });
@@ -591,6 +583,7 @@ function renderSelectedTowerInfo(ctx, gs) {
 export function handleTowerPanelClick(x, y, gs) {
   const sb = config.sidebar;
   if (x < sb.x) return null;
+  if (y < CONTENT_TOP) return { action: 'deselect' };
 
   // Tower button grid (class-grouped)
   const { sections } = buildLayout(sb, gs);
@@ -634,14 +627,14 @@ export function handleTowerPanelClick(x, y, gs) {
 
     // Targeting button
     if (gs._targetBtnY != null && x >= sb.x + 10 && x <= sb.x + sb.w - 10) {
-      if (y >= gs._targetBtnY && y <= gs._targetBtnY + 24) {
+      if (y >= gs._targetBtnY && y <= gs._targetBtnY + 42) {
         return { action: 'cycleTargeting' };
       }
     }
 
     // Sell button
     if (!gs.noSell && gs._sellBtnY != null && x >= sb.x + 10 && x <= sb.x + sb.w - 10) {
-      if (y >= gs._sellBtnY && y <= gs._sellBtnY + 24) {
+      if (y >= gs._sellBtnY && y <= gs._sellBtnY + 42) {
         return { action: 'sellTower' };
       }
     }

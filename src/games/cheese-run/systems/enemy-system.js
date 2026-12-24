@@ -45,7 +45,7 @@ export function updateEnemies(enemies, tiles, playerX, playerY, dt) {
     e.vy = Math.min(e.vy, config.player.maxFallSpeed);
 
     // Patrol movement
-    movePatrol(e, dt);
+    movePatrol(e);
 
     // Jumping (jumper type)
     if (e.type === 'jumper') {
@@ -119,7 +119,7 @@ export function damageEnemy(enemy, amount) {
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
-function movePatrol(e, dt) {
+function movePatrol(e) {
   if (e.x <= e.patrolLeft) {
     e.vx = Math.abs(e.vx);
   } else if (e.x >= e.patrolRight) {

@@ -6,6 +6,8 @@ import { config, cellToPixel } from '../config.js';
 import { findTarget } from './targeting.js';
 import { vecAngle } from '../../../shared/math-utils.js';
 import { playShoot } from '../sounds/td-sounds.js';
+import { dischargeTesla, igniteClouds, isHacked, mortarDamage, primeFrost } from './tower-combos.js';
+import { applyDroneNetwork } from './drone-network.js';
 
 let nextId = 1;
 
@@ -50,24 +52,40 @@ function initTowerVisuals(tower) {
   const brightnessShift = (seededRandom(s, 1) - 0.5) * 0.16;
   tower.visual = {
     variedColor: shiftColor(tower.color, hueShift, brightnessShift),
-    hueShift,
-    brightnessShift,
-    hasAntenna: seededRandom(s, 2) > 0.5,
-    hasVent: seededRandom(s, 3) > 0.5,
-    rivetPattern: Math.floor(seededRandom(s, 4) * 3),
     panelAngle: seededRandom(s, 5) * Math.PI,
-    accentX: (seededRandom(s, 7) - 0.5) * 2,
-    accentY: (seededRandom(s, 8) - 0.5) * 2,
     displaySize: tower.size,
   };
 }
 
 /** Recalculate visual properties after upgrade. */
 function recalcVisuals(tower) {
-  if (!tower.visual) { initTowerVisuals(tower); return; }
+  if (!tower.visual) initTowerVisuals(tower);
   // Update display size based on upgrade tier
   const maxTier = Math.max(...tower.upgrades);
   tower.visual.displaySize = tower.size + (maxTier >= 3 ? 2 : 0) + (maxTier >= 5 ? 2 : 0);
+}
+
+// Timers continue while hacked, but a disabled or sold caster cannot
+// supply a global effect. Another active caster can keep it online.
+function syncGlobalAbilities(gs) {
+  gs.goldRushTimer = gs.supportOverchargeTimer = 0;
+  gs.totalVulnerabilityTimer = gs.plagueCloudTimer = gs.plagueCloudDps = 0;
+  for (const t of gs.towers) {
+    if (!t.abilityActive || isHacked(t, gs)) continue;
+    switch (TOWER_TYPES[t.type].ability?.effect) {
+      case 'goldRush': gs.goldRushTimer = Math.max(gs.goldRushTimer, t.abilityTimer); break;
+      case 'overchargeField': gs.supportOverchargeTimer = Math.max(gs.supportOverchargeTimer, t.abilityTimer); break;
+      case 'totalVulnerability': gs.totalVulnerabilityTimer = Math.max(gs.totalVulnerabilityTimer, t.abilityTimer); break;
+      case 'plagueCloud':
+        gs.plagueCloudTimer = Math.max(gs.plagueCloudTimer, t.abilityTimer);
+        gs.plagueCloudDps = Math.max(gs.plagueCloudDps, (t.dotDps || 6) * 3);
+        break;
+    }
+  }
+  gs.goldRushActive = gs.goldRushTimer > 0;
+  gs.supportOverchargeActive = gs.supportOverchargeTimer > 0;
+  gs.totalVulnerabilityActive = gs.totalVulnerabilityTimer > 0;
+  gs.plagueCloudActive = gs.plagueCloudTimer > 0;
 }
 
 export function createTowerSystem() {
@@ -160,11 +178,14 @@ export function createTowerSystem() {
      * Update all towers — find targets and fire.
      */
     update(dt, gs) {
-      // Apply support buffs first
-      this.applyBuffs(gs);
-
       // Tick ability cooldowns and active timers
       for (const tower of gs.towers) {
+        if (isHacked(tower, gs)) {
+          tower.targetId = null;
+          tower._rampTarget = null;
+          tower._rampBonus = 0;
+          tower.lastShotAt = null;
+        }
         if (tower.abilityCooldown > 0) {
           tower.abilityCooldown -= dt;
           if (tower.abilityCooldown < 0) tower.abilityCooldown = 0;
@@ -177,10 +198,12 @@ export function createTowerSystem() {
         }
       }
 
+      this.applyBuffs(gs);
       // Update per-frame active abilities (gravity well, storm nexus, etc.)
       this.updateActiveAbilities(dt, gs);
 
       for (const tower of gs.towers) {
+        if (tower.offline) continue;
         if (!tower.fireRate || tower.fireRate <= 0) continue; // Support drones don't fire
         if (tower.projectileType === null) continue;
 
@@ -208,6 +231,9 @@ export function createTowerSystem() {
      * Create a projectile from tower to target.
      */
     fire(tower, target, gs) {
+      if (isHacked(tower, gs)) return;
+      tower.lastShotAt = gs.gameTime ?? 0;
+      tower.shotCount = (tower.shotCount || 0) + 1;
       if (tower.projectileType === 'lightning') {
         this.fireLightning(tower, target, gs);
         return;
@@ -223,6 +249,7 @@ export function createTowerSystem() {
 
       playShoot(tower.type);
       gs.projectiles.push({
+        sourceType: tower.type,
         x: tower.x,
         y: tower.y,
         targetId: target.id,
@@ -250,6 +277,7 @@ export function createTowerSystem() {
     },
 
     fireLightning(tower, target, gs) {
+      if (isHacked(tower, gs)) return;
       playShoot(tower.type);
       // Instant chain damage
       const enemies = [target];
@@ -261,7 +289,7 @@ export function createTowerSystem() {
         let closest = null;
         let closestDist = tower.chainRange * tower.chainRange;
         for (const e of gs.enemies) {
-          if (e.hp <= 0 || enemies.includes(e)) continue;
+          if (e.hp <= 0 || e.burrowed || enemies.includes(e)) continue;
           const dx = e.x - current.x;
           const dy = e.y - current.y;
           const d = dx * dx + dy * dy;
@@ -283,13 +311,11 @@ export function createTowerSystem() {
         color: tower.color,
       });
 
-      // Apply damage to all chained enemies
-      for (const e of enemies) {
-        gs.enemySystem.damageEnemy(e, damage, gs, tower.armorPierce || 0);
-      }
+      dischargeTesla(gs, tower, enemies, damage);
     },
 
     fireBeam(tower, target, gs) {
+      if (isHacked(tower, gs)) return;
       playShoot(tower.type);
       let baseDmg = tower.effectiveDamage || tower.damage;
 
@@ -327,6 +353,7 @@ export function createTowerSystem() {
     },
 
     firePulse(tower, gs) {
+      if (isHacked(tower, gs)) return;
       playShoot(tower.type);
       // Hit ALL enemies in range
       const range = tower.effectiveRange || tower.range;
@@ -367,58 +394,23 @@ export function createTowerSystem() {
      * Apply support drone buffs to nearby towers + compute bonus cash total.
      */
     applyBuffs(gs) {
-      // Reset effective stats and buff flag
-      for (const tower of gs.towers) {
-        tower.effectiveDamage = tower.damage;
-        tower.effectiveFireRate = tower.fireRate;
-        tower.effectiveRange = tower.range;
-        tower.buffed = false;
-        tower.detectCloaked = tower.ownDetectCloaked || false;
-      }
+      syncGlobalAbilities(gs);
+      applyDroneNetwork(gs);
 
       // Reset enemy revealed state (re-calculated each frame)
       for (const enemy of gs.enemies) {
         enemy.revealed = false;
       }
 
-      // Compute total bonus cash % from all laser drones
-      let bonusCashTotal = 0;
-      for (const tower of gs.towers) {
-        if (tower.bonusCashPct > 0) bonusCashTotal += tower.bonusCashPct;
-      }
-      gs.bonusCashPctTotal = bonusCashTotal;
-
-      // Apply buffs from support drones
-      for (const support of gs.towers) {
-        if (support.type !== 'support') continue;
-        if (support.buffRadius <= 0) continue;
-
-        const rSq = support.buffRadius * support.buffRadius;
-        for (const tower of gs.towers) {
-          if (tower === support) continue;
-          const dx = tower.x - support.x;
-          const dy = tower.y - support.y;
-          if (dx * dx + dy * dy <= rSq) {
-            tower.buffed = true;
-            if (support.buffDamage > 0) {
-              tower.effectiveDamage = tower.damage * (1 + support.buffDamage);
-            }
-            if (support.buffSpeed > 0) {
-              tower.effectiveFireRate = tower.fireRate * (1 - support.buffSpeed);
-            }
-            if (support.buffRange > 0) {
-              tower.effectiveRange = tower.range * (1 + support.buffRange);
-            }
-            // Pass cloaked detection from support
-            if (support.detectCloaked) {
-              tower.detectCloaked = true;
-            }
-          }
-        }
-      }
-
       // Mark cloaked enemies as revealed if in range of any tower with detectCloaked
       for (const tower of gs.towers) {
+        if (tower.offline) continue;
+        if (gs.supportOverchargeActive) {
+          tower.effectiveDamage *= 2;
+          tower.effectiveFireRate *= 0.67;
+          tower.detectCloaked = true;
+          tower.buffed = true;
+        }
         if (!tower.detectCloaked) continue;
         const range = tower.effectiveRange || tower.range;
         const rSq = range * range;
@@ -466,13 +458,13 @@ export function createTowerSystem() {
     upgrade(tower, pathIndex, gs) {
       if (!this.canUpgrade(tower, pathIndex)) return false;
       const cost = getUpgradeCost(tower.type, pathIndex, tower.upgrades[pathIndex]);
-      if (gs.cash < cost) return false;
+      if (!Number.isFinite(cost) || gs.cash < cost) return false;
 
       gs.cash -= cost;
       tower.upgrades[pathIndex]++;
       tower.totalSpent += cost;
       this.recalcStats(tower);
-      recalcVisuals(tower);
+      tower.upgradedAt = gs.gameTime ?? 0;
       return true;
     },
 
@@ -527,12 +519,15 @@ export function createTowerSystem() {
       // Unlock ability at T4 on any path
       const def2 = TOWER_TYPES[tower.type];
       tower.abilityUnlocked = def2.ability && Math.max(...tower.upgrades) >= 4;
+      recalcVisuals(tower);
+      tower._networkDirty = true;
     },
 
     /**
      * Activate a tower's special ability.
      */
     activateAbility(tower, gs) {
+      if (isHacked(tower, gs)) return false;
       if (!tower.abilityUnlocked) return false;
       if (tower.abilityCooldown > 0 || tower.abilityActive) return false;
 
@@ -599,13 +594,14 @@ export function createTowerSystem() {
           for (const t of targets) {
             const dmg = (tower.effectiveDamage || tower.damage) * 8;
             const splashR = 60;
-            for (const e of gs.enemies) {
+            for (const e of [...gs.enemies]) {
               if (e.hp <= 0) continue;
               const dx = e.x - t.x, dy = e.y - t.y;
               if (dx * dx + dy * dy <= splashR * splashR) {
                 gs.enemySystem.damageEnemy(e, dmg, gs, tower.armorPierce || 0);
               }
             }
+            igniteClouds(gs, t, splashR, tower.effectiveDamage || tower.damage);
             gs.effects.push({
               type: 'explosion', x: t.x, y: t.y,
               radius: splashR, maxRadius: splashR, timer: 0.5, maxTimer: 0.5, color: '#ff8800',
@@ -617,8 +613,9 @@ export function createTowerSystem() {
         case 'absoluteZero': {
           // Freeze ALL enemies on map for 4s
           for (const e of gs.enemies) {
-            if (e.hp <= 0) continue;
+            if (e.hp <= 0 || e.burrowed) continue;
             e.stunDuration = 4.0;
+            primeFrost(e, 4);
           }
           gs.effects.push({
             type: 'explosion', x: config.gameArea.w / 2, y: config.gameArea.y + config.gameArea.h / 2,
@@ -635,12 +632,13 @@ export function createTowerSystem() {
           break;
         }
 
-        case 'overchargeField': {
-          // Global tower buff — applied via gs flags
+        case 'overchargeField':
+        case 'goldRush':
+        case 'plagueCloud':
+        case 'totalVulnerability': {
           tower.abilityActive = true;
           tower.abilityTimer = ability.duration;
-          gs.supportOverchargeActive = true;
-          gs.supportOverchargeTimer = ability.duration;
+          syncGlobalAbilities(gs);
           break;
         }
 
@@ -671,14 +669,6 @@ export function createTowerSystem() {
               radius: 150, maxRadius: 150, timer: 0.8, maxTimer: 0.8, color: '#ff6600',
             });
           }
-          break;
-        }
-
-        case 'goldRush': {
-          tower.abilityActive = true;
-          tower.abilityTimer = ability.duration;
-          gs.goldRushActive = true;
-          gs.goldRushTimer = ability.duration;
           break;
         }
 
@@ -717,15 +707,6 @@ export function createTowerSystem() {
               homing: false, turnRate: 0,
             });
           }
-          break;
-        }
-
-        case 'plagueCloud': {
-          tower.abilityActive = true;
-          tower.abilityTimer = ability.duration;
-          gs.plagueCloudActive = true;
-          gs.plagueCloudTimer = ability.duration;
-          gs.plagueCloudDps = (tower.dotDps || 6) * 3;
           break;
         }
 
@@ -774,14 +755,6 @@ export function createTowerSystem() {
           break;
         }
 
-        case 'totalVulnerability': {
-          tower.abilityActive = true;
-          tower.abilityTimer = ability.duration;
-          gs.totalVulnerabilityActive = true;
-          gs.totalVulnerabilityTimer = ability.duration;
-          break;
-        }
-
         case 'singularityBeam': {
           tower.abilityActive = true;
           tower.abilityTimer = ability.duration;
@@ -804,30 +777,10 @@ export function createTowerSystem() {
       const def = TOWER_TYPES[tower.type];
       if (!def || !def.ability) return;
 
-      switch (def.ability.effect) {
-        case 'bulletHell':
-          if (gs.phantomTowers) {
-            gs.phantomTowers = gs.phantomTowers.filter(p => p.parentId !== tower.id);
-          }
-          break;
-        case 'overchargeField':
-          gs.supportOverchargeActive = false;
-          gs.supportOverchargeTimer = 0;
-          break;
-        case 'goldRush':
-          gs.goldRushActive = false;
-          gs.goldRushTimer = 0;
-          break;
-        case 'plagueCloud':
-          gs.plagueCloudActive = false;
-          gs.plagueCloudTimer = 0;
-          gs.plagueCloudDps = 0;
-          break;
-        case 'totalVulnerability':
-          gs.totalVulnerabilityActive = false;
-          gs.totalVulnerabilityTimer = 0;
-          break;
+      if (def.ability.effect === 'bulletHell' && gs.phantomTowers) {
+        gs.phantomTowers = gs.phantomTowers.filter(p => p.parentId !== tower.id);
       }
+      syncGlobalAbilities(gs);
     },
 
     /**
@@ -840,6 +793,12 @@ export function createTowerSystem() {
           const pt = gs.phantomTowers[i];
           pt.timer -= dt;
           if (pt.timer <= 0) { gs.phantomTowers.splice(i, 1); continue; }
+          const parent = gs.towers.find(t => t.id === pt.parentId);
+          if (!parent || isHacked(parent, gs)) continue;
+          pt.detectCloaked = parent.detectCloaked;
+          pt.damage = parent.effectiveDamage || parent.damage;
+          pt.range = parent.effectiveRange || parent.range;
+          pt.fireRate = parent.effectiveFireRate || parent.fireRate;
           pt.fireCooldown -= dt;
           if (pt.fireCooldown <= 0) {
             pt.fireCooldown = pt.fireRate;
@@ -861,30 +820,10 @@ export function createTowerSystem() {
         }
       }
 
-      // Global ability timers
-      if (gs.goldRushTimer > 0) {
-        gs.goldRushTimer -= dt;
-        if (gs.goldRushTimer <= 0) { gs.goldRushActive = false; gs.goldRushTimer = 0; }
-      }
-      if (gs.supportOverchargeTimer > 0) {
-        gs.supportOverchargeTimer -= dt;
-        if (gs.supportOverchargeTimer <= 0) { gs.supportOverchargeActive = false; gs.supportOverchargeTimer = 0; }
-      }
-      if (gs.totalVulnerabilityTimer > 0) {
-        gs.totalVulnerabilityTimer -= dt;
-        if (gs.totalVulnerabilityTimer <= 0) { gs.totalVulnerabilityActive = false; gs.totalVulnerabilityTimer = 0; }
-      }
-      if (gs.plagueCloudTimer > 0) {
-        gs.plagueCloudTimer -= dt;
-        if (gs.plagueCloudTimer <= 0) {
-          gs.plagueCloudActive = false; gs.plagueCloudTimer = 0; gs.plagueCloudDps = 0;
-        }
-      }
-
       // Plague Cloud — DOT all enemies each frame
       if (gs.plagueCloudActive && gs.plagueCloudDps > 0) {
         const dotDmg = gs.plagueCloudDps * dt;
-        for (const e of gs.enemies) {
+        for (const e of [...gs.enemies]) {
           if (e.hp <= 0) continue;
           gs.enemySystem.damageEnemy(e, dotDmg, gs, 999);
         }
@@ -892,7 +831,7 @@ export function createTowerSystem() {
 
       // Per-tower active abilities
       for (const tower of gs.towers) {
-        if (!tower.abilityActive) continue;
+        if (!tower.abilityActive || isHacked(tower, gs)) continue;
         const def = TOWER_TYPES[tower.type];
         if (!def || !def.ability) continue;
 
@@ -905,17 +844,19 @@ export function createTowerSystem() {
               const rSq = range * range;
               const dmg = tower.effectiveDamage || tower.damage;
               const chainPts = [{ x: tower.x, y: tower.y }];
+              const struck = [];
               for (const e of gs.enemies) {
-                if (e.hp <= 0) continue;
+                if (e.hp <= 0 || e.burrowed) continue;
                 const dx = e.x - tower.x, dy = e.y - tower.y;
                 if (dx * dx + dy * dy <= rSq) {
-                  gs.enemySystem.damageEnemy(e, dmg * 2, gs, tower.armorPierce || 0);
+                  struck.push(e);
                   chainPts.push({ x: e.x, y: e.y });
                 }
               }
               if (chainPts.length > 1) {
                 gs.lightningChains = gs.lightningChains || [];
                 gs.lightningChains.push({ points: chainPts, timer: 0.2, color: '#ffd700' });
+                dischargeTesla(gs, tower, struck, dmg * 2, false);
               }
             }
             break;
@@ -956,11 +897,11 @@ export function createTowerSystem() {
                 const iy = wps[wi].y + (wps[wi + 1].y - wps[wi].y) * t;
                 const splR = tower.splashRadius || 50;
                 const dmg = (tower.effectiveDamage || tower.damage) * 3;
-                for (const e of gs.enemies) {
-                  if (e.hp <= 0) continue;
+                for (const e of [...gs.enemies]) {
+                  if (e.hp <= 0 || e.burrowed) continue;
                   const ddx = e.x - ix, ddy = e.y - iy;
                   if (ddx * ddx + ddy * ddy <= splR * splR) {
-                    gs.enemySystem.damageEnemy(e, dmg, gs, tower.armorPierce || 0);
+                    gs.enemySystem.damageEnemy(e, mortarDamage(gs, e, dmg), gs, tower.armorPierce || 0);
                   }
                 }
                 gs.effects.push({
@@ -998,21 +939,13 @@ export function createTowerSystem() {
         }
       }
 
-      // Overcharge field — boost all towers while active
-      if (gs.supportOverchargeActive) {
-        for (const t of gs.towers) {
-          t.effectiveDamage = (t.effectiveDamage || t.damage) * 2;
-          t.effectiveFireRate = (t.effectiveFireRate || t.fireRate) * 0.67;
-          t.detectCloaked = true;
-          t.buffed = true;
-        }
-      }
     },
 
     /**
      * Sell a tower and refund cash.
      */
     sellTower(tower, gs) {
+      if (tower.abilityActive) this.deactivateAbility(tower, gs);
       const refund = Math.floor(tower.totalSpent * config.sellRefund);
       gs.cash += refund;
       gs.grid[tower.row][tower.col] = config.EMPTY;

@@ -16,10 +16,14 @@ export function findTarget(tower, enemies, mode) {
   const inRange = [];
 
   for (const e of enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.burrowed) continue;
     if (e.cloaked && !tower.detectCloaked) continue;
     const dSq = vecDistSq(tower, e);
     if (dSq <= rangeSq) {
+      // Prefer an exposed module over its own hull without overriding the
+      // tower's targeting strategy for unrelated enemies in the lane.
+      if (e.parts && Object.values(e.parts).some(part =>
+        part.hp > 0 && vecDistSq(tower, part) <= rangeSq)) continue;
       inRange.push(e);
     }
   }

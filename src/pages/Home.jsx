@@ -1,159 +1,78 @@
-import { useState, useMemo } from 'react';
-import GameCard from '../components/GameCard';
-import { getAllGameEntries } from '../games/registry';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { usePlayer } from '../context/PlayerContext';
+import { games } from '../games/registry';
+import { generateAvatarDataURL } from '../shared/sprite-factory';
+import { playSFX, resumeAudio, setMasterVolume, setMusicVolume, setSFXVolume } from '../shared/audio-engine';
+import Cabinet from '../components/arcade/Cabinet';
+import { Marquee, Workshop, TrophyCase, Runner } from '../components/arcade/RoomArt';
+import '../styles/arcade.css';
 
-const GENRES = ['all', 'arcade', 'strategy', 'platformer', 'action', 'shooter', 'puzzle', 'rpg'];
+const trophies = games.flatMap(game => game.achievements);
 
 export default function Home({ onPlayGame }) {
-  const [search, setSearch] = useState('');
-  const [genreFilter, setGenreFilter] = useState('all');
+  const { player, settings, achievements, hasActiveProfile, createProfile } = usePlayer();
+  const navigate = useNavigate();
+  const [launching, setLaunching] = useState(null);
+  const timer = useRef();
+  const avatar = useMemo(() => generateAvatarDataURL(player.avatar, 96), [player.avatar]);
+  const earned = trophies.filter(item => achievements[item.id])
+    .sort((a, b) => achievements[b.id].unlockedAt - achievements[a.id].unlockedAt);
 
-  const allGames = useMemo(() => getAllGameEntries(), []);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const filtered = useMemo(() => {
-    return allGames.filter((g) => {
-      const m = g.manifest;
-      const matchesSearch =
-        !search ||
-        m.title.toLowerCase().includes(search.toLowerCase()) ||
-        m.description.toLowerCase().includes(search.toLowerCase());
-      const matchesGenre =
-        genreFilter === 'all' || m.genre.includes(genreFilter);
-      return matchesSearch && matchesGenre;
-    });
-  }, [allGames, search, genreFilter]);
+  function enter() {
+    if (!hasActiveProfile()) createProfile('Hugo', player.avatar);
+    if (window.AudioContext || window.webkitAudioContext) {
+      resumeAudio();
+      setMasterVolume(settings.masterVolume);
+      setSFXVolume(settings.sfxVolume);
+      setMusicVolume(settings.musicVolume);
+      playSFX(740, .16, 'triangle', .18);
+    }
+  }
+
+  function visit(path) {
+    if (launching) return;
+    enter();
+    navigate(path);
+  }
+
+  function play(game) {
+    if (launching) return;
+    enter();
+    setLaunching(game.manifest.id);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    timer.current = setTimeout(() => onPlayGame(game), reduced ? 0 : 560);
+  }
 
   return (
-    <div style={styles.page}>
-      {/* Header */}
-      <div style={styles.header}>
-        <div>
-          <h1 style={styles.title}>Game Library</h1>
-          <p style={styles.subtitle}>{allGames.length} titles</p>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div style={styles.filters}>
-        <input
-          type="text"
-          placeholder="Search games..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={styles.searchInput}
-        />
-        <div style={styles.genreTabs}>
-          {GENRES.map((g) => (
-            <button
-              key={g}
-              onClick={() => setGenreFilter(g)}
-              style={{
-                ...styles.genreTab,
-                ...(genreFilter === g ? styles.genreTabActive : {}),
-              }}
-            >
-              {g.charAt(0).toUpperCase() + g.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Game Grid */}
-      <div style={styles.grid}>
-        {filtered.map((game, i) => (
-          <div key={game.manifest.id} style={{ ...styles.gridItem, animationDelay: `${i * 0.05}s` }} className="animate-slide-up">
-            <GameCard game={game} onPlay={onPlayGame} />
+    <main className="arcade" aria-label="Hugo's Arcade" data-launch={launching}>
+      <div className="arcade-camera">
+        <div className="arcade-stage">
+          <Marquee />
+          <TrophyCase earned={earned} total={trophies.length} onClick={() => visit('/achievements')} />
+          <Workshop />
+          <div className="arcade-machines">
+            {games.map(game => (
+              <Cabinet key={game.manifest.id} game={game} onPlay={() => play(game)} />
+            ))}
           </div>
-        ))}
-      </div>
-
-      {filtered.length === 0 && (
-        <div style={styles.empty}>
-          <span style={styles.emptyIcon}>🔍</span>
-          <p>No games found matching your search.</p>
+          <Runner />
         </div>
-      )}
-    </div>
+      </div>
+      <nav className="room-tools" aria-label="Arcade controls">
+        <button onClick={() => visit('/profile')} className="room-player" aria-label="Player profile">
+          <img src={avatar} alt="" />
+          <span>{hasActiveProfile() ? player.name : 'Hugo'}</span>
+        </button>
+        <button onClick={() => visit('/settings')} aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M10 2h4l.7 3 1.7.9 3-.9 2 3.5-2.2 2.2v2.6l2.2 2.2-2 3.5-3-.9-1.7.9-.7 3h-4l-.7-3-1.7-.9-3 .9-2-3.5 2.2-2.2v-2.6L2.6 8.5l2-3.5 3 .9L9.3 5Z" />
+            <circle cx="12" cy="12" r="3.4" />
+          </svg>
+        </button>
+      </nav>
+    </main>
   );
 }
-
-const styles = {
-  page: {
-    padding: '32px 40px',
-    height: '100vh',
-    overflowY: 'auto',
-  },
-  header: {
-    marginBottom: 24,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 800,
-    color: '#fff',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#8892b0',
-  },
-  filters: {
-    marginBottom: 28,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 14,
-  },
-  searchInput: {
-    width: '100%',
-    maxWidth: 400,
-    padding: '10px 16px',
-    background: '#16213e',
-    border: '1px solid rgba(255,255,255,0.08)',
-    borderRadius: 10,
-    color: '#e8e8e8',
-    fontSize: 14,
-    outline: 'none',
-    fontFamily: 'inherit',
-    transition: 'border-color 0.2s',
-  },
-  genreTabs: {
-    display: 'flex',
-    gap: 4,
-    flexWrap: 'wrap',
-  },
-  genreTab: {
-    padding: '6px 14px',
-    borderRadius: 20,
-    border: 'none',
-    background: 'transparent',
-    color: '#8892b0',
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    fontFamily: 'inherit',
-  },
-  genreTabActive: {
-    background: 'rgba(233,69,96,0.15)',
-    color: '#e94560',
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-    gap: 24,
-    paddingBottom: 40,
-  },
-  gridItem: {
-    opacity: 0,
-    animation: 'slideUp 0.4s ease forwards',
-  },
-  empty: {
-    textAlign: 'center',
-    padding: '60px 20px',
-    color: '#8892b0',
-  },
-  emptyIcon: {
-    fontSize: 48,
-    display: 'block',
-    marginBottom: 12,
-  },
-};

@@ -13,10 +13,8 @@ const PATH_HEIGHT = 70;
 const PATH_GAP = 4;
 const PIP_RADIUS = 3;
 const PIP_GAP = 12;
-// Buy buttons were 56×20 for mouse — too small for a finger on iPad.
-// 68×28 keeps the text readable and easily tappable.
 const BUY_BTN_W = 68;
-const BUY_BTN_H = 28;
+const BUY_BTN_H = 42;
 
 // Effect display names (short labels for upgrade effects)
 const EFFECT_LABELS = {
@@ -382,8 +380,8 @@ export function renderUpgradePanel(ctx, gs, startY) {
   y += 12;
 
   drawText(ctx, 'UPGRADES', sb.x + sb.w / 2, y, {
-    color: '#4a5568',
-    font: '8px monospace',
+    color: '#aabada',
+    font: 'bold 11px sans-serif',
     align: 'center',
   });
   y += 14;
@@ -408,10 +406,10 @@ export function renderUpgradePanel(ctx, gs, startY) {
     );
 
     // Path name + tier indicator
-    const nameColor = locked ? '#333' : '#8892b0';
-    drawText(ctx, path.name, x + 6, y + 10, {
+    const nameColor = locked ? '#818695' : '#b7c6de';
+    drawText(ctx, path.name, x + 6, y + 6, {
       color: nameColor,
-      font: 'bold 9px monospace',
+      font: 'bold 13px sans-serif', maxWidth: 142,
     });
 
     // Tier pips (5 circles)
@@ -453,8 +451,8 @@ export function renderUpgradePanel(ctx, gs, startY) {
     } else if (locked) {
       // LOCKED indicator
       drawText(ctx, 'LOCKED', x + w / 2, y + 38, {
-        color: '#442222',
-        font: 'bold 10px monospace',
+        color: '#aa8593',
+        font: 'bold 12px sans-serif',
         align: 'center',
       });
     } else {
@@ -466,16 +464,16 @@ export function renderUpgradePanel(ctx, gs, startY) {
       // Next upgrade info (shifted right for icon)
       const textX = x + 28;
       drawText(ctx, nextTier.name, textX, y + 28, {
-        color: blocked ? '#444' : '#c8c8d0',
-        font: '9px monospace',
+        color: blocked ? '#858ba2' : '#edf1fa',
+        font: 'bold 12px sans-serif', maxWidth: 114,
       });
 
       // Effect summary (compact, up to 3 effects)
       const effectKeys = Object.keys(nextTier.effects);
       const effectStr = effectKeys.slice(0, 3).map(k => formatEffect(k, nextTier.effects[k])).join('  ');
-      drawText(ctx, effectStr, textX, y + 42, {
-        color: blocked ? '#333' : '#6a7490',
-        font: '8px monospace',
+      drawText(ctx, effectStr, textX, y + 46, {
+        color: blocked ? '#777e90' : '#a4b2ce',
+        font: '11px sans-serif', maxWidth: 115,
       });
 
       // Buy button
@@ -486,8 +484,8 @@ export function renderUpgradePanel(ctx, gs, startY) {
         roundedRect(ctx, btnX, btnY, BUY_BTN_W, BUY_BTN_H, 3,
           'rgba(255,255,255,0.02)', 'rgba(255,255,255,0.04)', 1);
         drawText(ctx, 'BLOCKED', btnX + BUY_BTN_W / 2, btnY + BUY_BTN_H / 2, {
-          color: '#333',
-          font: '8px monospace',
+          color: '#a3aabe',
+          font: '11px sans-serif',
           align: 'center',
           baseline: 'middle',
         });
@@ -495,9 +493,9 @@ export function renderUpgradePanel(ctx, gs, startY) {
         const btnFill = canAfford ? 'rgba(0,212,255,0.1)' : 'rgba(255,255,255,0.02)';
         const btnStroke = canAfford ? 'rgba(0,212,255,0.3)' : 'rgba(255,255,255,0.06)';
         roundedRect(ctx, btnX, btnY, BUY_BTN_W, BUY_BTN_H, 3, btnFill, btnStroke, 1);
-        drawText(ctx, `$${cost}`, btnX + BUY_BTN_W / 2, btnY + BUY_BTN_H / 2, {
-          color: canAfford ? '#ffd700' : '#553300',
-          font: 'bold 9px monospace',
+        drawText(ctx, gs.mode === 'sandbox' ? 'Free' : `$${cost}`, btnX + BUY_BTN_W / 2, btnY + BUY_BTN_H / 2, {
+          color: canAfford ? '#ffd700' : '#bc8e6a',
+          font: 'bold 14px sans-serif',
           align: 'center',
           baseline: 'middle',
         });

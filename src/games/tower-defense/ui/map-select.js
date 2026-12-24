@@ -11,6 +11,7 @@ import { mapCrystalCaves } from '../data/map-crystal-caves.js';
 import { mapFrozenTundra } from '../data/map-frozen-tundra.js';
 import { mapVolcanicCore } from '../data/map-volcanic-core.js';
 import { mapQuantumRift } from '../data/map-quantum-rift.js';
+import { MODE_NAMES, missionFor } from '../data/missions.js';
 
 export const ALL_MAPS = [
   mapSpaceStation, mapCrystalCaves,
@@ -19,10 +20,10 @@ export const ALL_MAPS = [
   mapCyberpunkCity, mapQuantumRift,
 ];
 
-const CARD_W = 360;
-const CARD_H = 140;
-const GAP_X = 30;
-const GAP_Y = 12;
+const CARD_W = 450;
+const CARD_H = 130;
+const GAP_X = 22;
+const GAP_Y = 14;
 
 // Scroll state for map select
 let scrollOffset = 0;
@@ -31,8 +32,8 @@ const SCROLL_SPEED = 30;
 export function handleMapSelectScroll(deltaY) {
   scrollOffset += deltaY > 0 ? SCROLL_SPEED : -SCROLL_SPEED;
   // Clamp scroll
-  const totalH = Math.ceil(ALL_MAPS.length / 2) * (CARD_H + GAP_Y) + 160;
-  const maxScroll = Math.max(0, totalH - config.height + 60);
+  const totalH = Math.ceil(ALL_MAPS.length / 2) * (CARD_H + GAP_Y) + 106;
+  const maxScroll = Math.max(0, totalH - config.height);
   scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 }
 
@@ -42,7 +43,7 @@ export function resetMapSelectScroll() {
 
 function getCardPositions() {
   const startX = (config.width - CARD_W * 2 - GAP_X) / 2;
-  const startY = 120 - scrollOffset;
+  const startY = 106 - scrollOffset;
   return ALL_MAPS.map((_, i) => ({
     x: startX + (i % 2) * (CARD_W + GAP_X),
     y: startY + Math.floor(i / 2) * (CARD_H + GAP_Y),
@@ -106,44 +107,36 @@ function drawPathPreview(ctx, mapDef, x, y, w, h) {
 const DIFFICULTY_LABELS = ['', 'Easy', 'Medium', 'Hard', 'Expert'];
 const DIFFICULTY_COLORS = ['', '#44ff88', '#ffd700', '#ff8844', '#ff4444'];
 
-export function renderMapSelect(ctx, hoveredIndex, progress = {}) {
-  fillBackground(ctx, config.width, config.height, '#080818');
+export function renderMapSelect(ctx, hoveredIndex, progress = {}, mode = 'classic') {
+  fillBackground(ctx, config.width, config.height, '#0b1428');
+  roundedRect(ctx, 39, 24, 145, 54, 12, '#122d47', '#366487');
+  drawText(ctx, '‹  Missions', 111, 51, { font: 'bold 17px sans-serif', color: '#8dddff', align: 'center', baseline: 'middle' });
 
   // Title
-  drawText(ctx, 'SELECT MAP', config.width / 2, 30, {
+  drawText(ctx, MODE_NAMES[mode], config.width / 2, 36, {
     color: '#fff',
-    font: 'bold 28px monospace',
+    font: 'bold 31px sans-serif',
     align: 'center',
     baseline: 'middle',
   });
 
-  drawText(ctx, 'Choose your battlefield', config.width / 2, 58, {
-    color: '#8892b0',
-    font: '12px monospace',
+  const subtitles = {
+    arena: 'Carrier  ›  Worm  ›  Hacker  ›  Shield generator  ›  Fortress',
+    quick: 'Ten waves. Stop the carrier before it escapes!',
+    endless: 'A new boss every 5 waves. How far can you go?',
+    sandbox: 'Unlimited lives and cash. Tap Spawn to send enemies.',
+  };
+  drawText(ctx, subtitles[mode] || 'Choose a map, then a difficulty or challenge', config.width / 2, 74, {
+    color: '#b1c5e2',
+    font: '16px sans-serif',
     align: 'center',
     baseline: 'middle',
   });
-
-  // Scroll hint — clarify direction so iPad users know to swipe UP/DOWN,
-  // not left/right. A kid tries horizontal swipes by default.
-  const totalH = Math.ceil(ALL_MAPS.length / 2) * (CARD_H + GAP_Y) + 160;
-  if (totalH > config.height) {
-    const TOUCH = typeof window !== 'undefined' &&
-      ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
-    const hint = TOUCH ? '▲  Swipe up / down for more maps  ▼'
-                       : 'Scroll to see more maps';
-    drawText(ctx, hint, config.width / 2, 78, {
-      color: '#4a5568',
-      font: '10px monospace',
-      align: 'center',
-      baseline: 'middle',
-    });
-  }
 
   ctx.save();
   // Clip to content area below header
   ctx.beginPath();
-  ctx.rect(0, 88, config.width, config.height - 120);
+  ctx.rect(0, 88, config.width, config.height - 88);
   ctx.clip();
 
   const positions = getCardPositions();
@@ -152,16 +145,16 @@ export function renderMapSelect(ctx, hoveredIndex, progress = {}) {
     const map = ALL_MAPS[i];
     const pos = positions[i];
     const hovered = hoveredIndex === i;
-    const mapProg = progress[map.id] || {};
+    const mapProg = mode === 'classic' ? progress[map.id] || {} : {};
 
     // Skip if off-screen
     if (pos.y + CARD_H < 88 || pos.y > config.height) continue;
 
     // Card background
     const hasProgress = mapProg.bestWave > 0;
-    roundedRect(ctx, pos.x, pos.y, CARD_W, CARD_H, 8,
-      hovered ? 'rgba(0,212,255,0.08)' : map.theme.background,
-      hovered ? 'rgba(0,212,255,0.4)' : hasProgress ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.08)',
+    roundedRect(ctx, pos.x, pos.y, CARD_W, CARD_H, 15,
+      hovered ? '#19344f' : '#111f36',
+      hovered ? '#63d8fa' : hasProgress ? '#486280' : '#324862',
       hovered ? 2 : 1
     );
 
@@ -174,7 +167,7 @@ export function renderMapSelect(ctx, hoveredIndex, progress = {}) {
     const textW = CARD_W - previewW - 16;
 
     // Active save indicator
-    const saveData = progress['_save_' + map.id];
+    const saveData = mode === 'classic' && progress['_save_' + map.id];
     const hasActiveSave = saveData && !saveData.cleared && saveData.currentWave !== undefined;
     if (hasActiveSave) {
       drawText(ctx, '▶ RESUME', textX, pos.y + 10, {
@@ -226,46 +219,48 @@ export function renderMapSelect(ctx, hoveredIndex, progress = {}) {
     }
 
     // Map name
-    const nameY = pos.y + (hasActiveSave ? 30 : 16);
+    const nameY = pos.y + (hasActiveSave ? 28 : 17);
     drawText(ctx, map.name, textX, nameY, {
       color: '#fff',
-      font: 'bold 13px monospace',
+      font: 'bold 19px sans-serif',
     });
 
     // Difficulty
     const diff = map.difficulty || 1;
     drawText(ctx, DIFFICULTY_LABELS[diff], textX + textW, nameY, {
       color: DIFFICULTY_COLORS[diff],
-      font: 'bold 10px monospace',
+      font: 'bold 14px sans-serif',
       align: 'right',
     });
 
     // Description
-    drawText(ctx, map.description, textX, nameY + 16, {
-      color: '#6a7490',
-      font: '9px monospace',
+    drawText(ctx, map.description, textX, nameY + 25, {
+      color: '#aebfd7',
+      font: '14px sans-serif',
       maxWidth: textW,
     });
 
     // Path count
     const pathCount = map.paths.length;
     if (pathCount > 1) {
-      drawText(ctx, `${pathCount} paths`, textX, nameY + 32, {
+      drawText(ctx, `${pathCount} paths`, textX, nameY + 44, {
         color: map.theme.accentColor || '#888',
-        font: '9px monospace',
+        font: 'bold 13px sans-serif',
       });
     }
 
     // Bottom row — starting info + progress stats
-    let bottomText = `$${map.startingCash}  |  ${map.startingLives} lives`;
+    const mission = missionFor(mode, map);
+    let bottomText = mode === 'sandbox' ? 'Free build' : `$${mission.cash ?? map.startingCash}  •  ${mission.lives ?? map.startingLives} lives`;
     const mult = map.cashMultiplier && map.cashMultiplier > 1 ? `  |  +${Math.round((map.cashMultiplier - 1) * 100)}%` : '';
-    bottomText += mult;
+    if (mode === 'classic') bottomText += mult;
+    if (mode === 'endless') bottomText += `  •  Best: ${progress._endless?.[map.id] || 0}`;
     if (mapProg.timesPlayed > 0) {
       bottomText += `  |  ${mapProg.timesPlayed} plays`;
     }
-    drawText(ctx, bottomText, textX, pos.y + CARD_H - 14, {
-      color: '#4a5568',
-      font: '8px monospace',
+    drawText(ctx, bottomText, textX, pos.y + CARD_H - 22, {
+      color: '#c6ddf2',
+      font: 'bold 13px sans-serif',
     });
 
     // Best time (if completed)
@@ -282,13 +277,6 @@ export function renderMapSelect(ctx, hoveredIndex, progress = {}) {
 
   ctx.restore();
 
-  // Footer hint
-  drawText(ctx, 'Click a map to begin', config.width / 2, config.height - 20, {
-    color: '#4a5568',
-    font: '11px monospace',
-    align: 'center',
-    baseline: 'middle',
-  });
 }
 
 /**

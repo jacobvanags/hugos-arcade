@@ -2,9 +2,14 @@
  * Renders enemies on the canvas — per-type alien sprites with health bars.
  */
 import { config } from '../config.js';
-import { withContext } from '../../../shared/canvas-utils.js';
+import { ENEMY_TYPES } from '../data/enemy-defs.js';
+import { drawText, line, withContext } from '../../../shared/canvas-utils.js';
+import { drawBossUnit, halo } from './boss-renderer.js';
+import { drawHullDamage, renderBossEffects } from './boss-effects.js';
 
 export function renderEnemies(ctx, gs) {
+  const time = gs.gameTime ?? 0;
+  renderBossEffects(ctx, gs);
   for (const enemy of gs.enemies) {
     if (enemy.hp <= 0) continue;
 
@@ -21,6 +26,13 @@ export function renderEnemies(ctx, gs) {
 
       // Slow tint
       const isSlowed = enemy.slowDuration > 0;
+
+      if (enemy.isBoss && !enemy.burrowed) {
+        withContext(ctx, () => {
+          ctx.globalAlpha *= 0.45;
+          halo(ctx, 0, 0, enemy.size * (1.7 + 0.1 * Math.sin(time * 4)), enemy.color);
+        });
+      }
 
       // Draw based on type
       switch (enemy.type) {
@@ -41,11 +53,21 @@ export function renderEnemies(ctx, gs) {
         case 'titan': drawTitan(ctx, enemy, flashActive); break;
         case 'phantom': drawPhantom(ctx, enemy, flashActive); break;
         case 'broodmother': drawBroodmother(ctx, enemy, flashActive); break;
+        case 'fighter':
+        case 'generator':
+        case 'plating':
+        case 'drive':
+        case 'carrier':
+        case 'worm':
+        case 'hacker':
+        case 'aegis':
+        case 'fortress': drawBossUnit(ctx, enemy, time); break;
         default: drawDefault(ctx, enemy, flashActive);
       }
+      drawHullDamage(ctx, enemy, time);
 
       // Slow indicator
-      if (isSlowed) {
+      if (isSlowed && !enemy.burrowed) {
         ctx.globalAlpha = 0.5;
         ctx.strokeStyle = '#00ccff';
         ctx.lineWidth = 1;
@@ -57,7 +79,9 @@ export function renderEnemies(ctx, gs) {
     });
 
     // Health bar (drawn above enemy, not rotated)
-    if (enemy.hp < enemy.maxHp) {
+    if (enemy.isBoss) {
+      drawBossBar(ctx, enemy);
+    } else if (enemy.hp < enemy.maxHp || enemy.parentId || enemy.shieldHp < enemy.maxShieldHp) {
       const barW = enemy.size * 2;
       const barH = 3;
       const barX = enemy.x - barW / 2;
@@ -69,7 +93,8 @@ export function renderEnemies(ctx, gs) {
       ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
 
       // HP fill
-      ctx.fillStyle = hpPct > 0.5 ? '#44ff44' : hpPct > 0.25 ? '#ffaa00' : '#ff4444';
+      ctx.fillStyle = enemy.parentId ? enemy.color :
+        hpPct > 0.5 ? '#44ff44' : hpPct > 0.25 ? '#ffaa00' : '#ff4444';
       ctx.fillRect(barX, barY, barW * hpPct, barH);
 
       // Shield bar (above health)
@@ -82,17 +107,41 @@ export function renderEnemies(ctx, gs) {
       }
     }
 
-    // Boss name label for special bosses
-    if (enemy.type === 'veia' || enemy.type === 'titan' || enemy.type === 'phantom' || enemy.type === 'broodmother') {
-      const name = enemy.type === 'veia' ? 'VEIA' :
-                   enemy.type === 'titan' ? 'TITAN' :
-                   enemy.type === 'phantom' ? 'PHANTOM' : 'BROODMOTHER';
-      ctx.fillStyle = enemy.color;
-      ctx.font = 'bold 8px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(name, enemy.x, enemy.y - enemy.size - 12);
-    }
   }
+}
+
+function drawBossBar(ctx, e) {
+  const width = 76;
+  const clearance = e.type === 'aegis' && e.parts.generator.hp > 0 ? 70 :
+    e.type === 'fortress' ? 57 : e.size + 13;
+  const x = Math.max(5, Math.min(config.gameArea.w - width - 5, e.x - width / 2));
+  const y = e.y - clearance < config.gridOffsetY + 22 ? e.y + clearance + 12 : e.y - clearance;
+  let label = ENEMY_TYPES[e.type].name.toUpperCase();
+  if (e.burrowed) label = 'TUNNELING';
+  else if (e.hackTargets?.length) label = 'HACKING';
+  else if (e.parts?.generator?.hp > 0) label = 'SHIELDED';
+  else if (e.type === 'carrier' && e.actionTimer > 0 && e.actionTimer < 0.8) label = 'LAUNCHING';
+  withContext(ctx, () => {
+    drawText(ctx, label, x + width / 2, y - 6, {
+      align: 'center', baseline: 'bottom', font: 'bold 10px monospace',
+      color: '#fff', stroke: '#090d20', strokeWidth: 3,
+    });
+    ctx.fillStyle = '#070b1a';
+    ctx.fillRect(x - 2, y - 4, width + 4, 10);
+    ctx.fillStyle = '#493046';
+    ctx.fillRect(x, y, width, 4);
+    ctx.fillStyle = e.hp / e.maxHp < 0.25 ? '#ff493f' : e.color;
+    ctx.fillRect(x, y, width * e.hp / e.maxHp, 4);
+    for (let i = 1; i < 4; i++) {
+      const dx = x + width * i / 4;
+      line(ctx, dx, y, dx, y + 4, '#171631');
+    }
+    const shield = e.parts?.generator;
+    if (shield?.hp > 0 || e.shieldHp > 0) {
+      ctx.fillStyle = '#8bfaff';
+      ctx.fillRect(x, y - 3, width * (shield ? shield.hp / shield.maxHp : e.shieldHp / e.maxShieldHp), 2);
+    }
+  });
 }
 
 // --- Per-type drawing functions ---

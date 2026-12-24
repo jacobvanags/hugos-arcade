@@ -1,0 +1,239 @@
+@import '@fontsource/bungee/latin-400.css';
+@import '@fontsource/silkscreen/latin-400.css';
+
+.arcade, .arcade-camera, .room-overlay {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  background: #080621 url(/arcade-hall.webp) center / 100% 100% no-repeat;
+}
+.arcade-camera {
+  display: grid;
+  place-items: center;
+  --unit: min(1vw, 1.46dvh);
+}
+.arcade-stage {
+  position: relative;
+  width: min(100vw, 146vh);
+  width: calc(100 * var(--unit));
+  aspect-ratio: 1.46;
+}
+.room-title {
+  position: absolute;
+  left: 17%;
+  width: 66%;
+  top: 3%;
+  filter: drop-shadow(0 0 5px #ff369877) drop-shadow(0 0 26px #9420fac9);
+  animation: light-sign .55s steps(1) both;
+}
+.arcade svg { display: block; width: 100%; }
+.arcade button {
+  display: block;
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.arcade button:focus-visible, .room-back:focus-visible {
+  outline: 3px solid #ffef83;
+  outline-offset: 5px;
+}
+.arcade-machines {
+  position: absolute;
+  inset: 22% 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 4.5%;
+}
+.machine {
+  --light: #1684ff;
+  position: relative;
+  width: 31%;
+  aspect-ratio: 360/550;
+  border-radius: 6%;
+  isolation: isolate;
+}
+.machine.cheese-run { --light: #ff6322; }
+.machine::before, .machine::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  inset: 97% -4% -3%;
+  background: radial-gradient(ellipse, #010218 50%, transparent 70%);
+}
+.machine::after {
+  inset: 92% -10% -13%;
+  background: radial-gradient(ellipse, var(--light), transparent 69%);
+  opacity: .28;
+  z-index: -1;
+}
+.machine-front {
+  position: absolute;
+  inset: 0;
+  display: block;
+  filter: drop-shadow(0 -3px 18px color-mix(in srgb, var(--light) 29%, transparent));
+  transition: transform .2s ease, filter .2s ease;
+}
+.cabinet-screen {
+  position: absolute;
+  display: block;
+  z-index: 1;
+  left: 11.7%;
+  top: 19.5%;
+  width: 76.6%;
+  aspect-ratio: 4/3;
+  border-radius: 6% / 8%;
+  overflow: hidden;
+  background: #0a0a21;
+  box-shadow: 0 0 12px #020310;
+  isolation: isolate;
+}
+.cabinet-screen img, .cabinet-screen canvas, .cabinet-screen::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cabinet-screen img {
+  animation: attract 6s ease-in-out infinite alternate;
+  object-fit: cover;
+}
+.cabinet-screen canvas { opacity: 0; transition: opacity .32s; }
+.cabinet-screen::after {
+  content: '';
+  background: repeating-linear-gradient(transparent 0 2px, #13082022 2px 3px),
+    linear-gradient(117deg, #fff1 20%, transparent 20.5%);
+  box-shadow: inset 0 0 13px #030515c4;
+  border-radius: inherit;
+}
+.push-start { filter: drop-shadow(0 0 6px var(--light)); }
+.room-trophies {
+  position: absolute;
+  left: 2.8%;
+  width: 12.8%;
+  bottom: 21%;
+  border-radius: 5%;
+  filter: drop-shadow(0 0 11px #ffb33733);
+  transition: transform .2s ease;
+}
+.arcade .room-workshop {
+  position: absolute;
+  width: 17%;
+  right: .4%;
+  bottom: 9%;
+  pointer-events: none;
+}
+.room-door { animation: rattle 11s linear infinite; }
+.room-bot { animation: tinker 2.5s ease-in-out infinite; }
+.repair-sparks { animation: sparks 2.5s steps(1) infinite; }
+.room-runner {
+  position: absolute;
+  width: 7.5%;
+  bottom: 1%;
+  left: 0;
+  pointer-events: none;
+  animation: scurry 19s linear infinite;
+}
+.room-tools {
+  position: absolute;
+  inset: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) auto max(20px, env(safe-area-inset-left));
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.room-tools button, .room-back {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  gap: 10px;
+  border-radius: 12px;
+  border: 2px solid #64528e;
+  box-shadow: 0 4px #0d0a20, inset 0 -4px #1a123c;
+  color: #f7edff;
+  background: #261e47;
+  font: 16px 'Silkscreen', monospace;
+  text-decoration: none;
+}
+.room-tools svg { width: 25px; }
+.room-tools .room-player { padding: 4px 14px 6px 6px; }
+.room-player img { width: 34px; height: 34px; border-radius: 6px; }
+.room-player span { max-width: 10vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-tools button:hover, .room-back:hover { border-color: #f0c2ff; }
+@media (hover: hover) {
+  .machine:hover .machine-front, .machine:focus-visible .machine-front {
+    transform: translateY(-1.5%) scale(1.018);
+    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--light) 54%, transparent));
+  }
+  .room-trophies:hover { transform: translateY(-3%) scale(1.04); }
+}
+.machine:active .push-start { transform: translateY(4px); }
+.arcade[data-launch] .arcade-camera {
+  animation: enter-machine .58s cubic-bezier(.55, .01, .82, .65) forwards;
+  --move: 17.75;
+}
+.arcade[data-launch="cheese-run"] .arcade-camera { --move: -17.75; }
+.arcade[data-launch] .room-tools { opacity: 0; }
+.arcade[data-launch] .machine-front { transform: none; }
+.room-overlay { display: grid; place-items: center; }
+.room-panel {
+  width: min(94vw, 880px);
+  background: #100f23f7;
+  border-radius: 20px;
+  border: 2px solid #574878;
+  overflow: hidden;
+  box-shadow: 0 20px 60px #000a;
+}
+.room-back { width: fit-content; padding: 0 16px; margin: 16px 0 0 24px; }
+.room-panel > div:first-of-type {
+  height: min(78dvh, calc(100dvh - 84px)) !important;
+  padding: 20px clamp(16px, 4vw, 40px) 32px !important;
+}
+@keyframes enter-machine {
+  0% { transform: scale(1); }
+  85% { opacity: 1; }
+  100% { transform: scale(7) translate(calc(var(--move) * var(--unit)), .75%); opacity: 0; }
+}
+@keyframes light-sign {
+  0%, 22%, 41% { opacity: .34; }
+  10%, 29%, 49%, 100% { opacity: 1; }
+}
+@keyframes attract { to { transform: scale(1.065); } }
+@keyframes rattle {
+  0%, 69%, 72%, 75%, 100% { transform: translateX(0); }
+  70%, 73% { transform: translateX(-4px); }
+  71%, 74% { transform: translateX(3px); }
+}
+@keyframes tinker { 50% { transform: translate(-7px, -5px); } }
+@keyframes sparks { 0%, 42%, 51% { opacity: 0; } 38%, 46% { opacity: 1; } }
+@keyframes scurry {
+  0%, 55% { transform: translateX(-60vw); }
+  67% { transform: translateX(35vw); }
+  69% { transform: translate(39vw, -3vh); }
+  71% { transform: translateX(43vw); }
+  82%, 100% { transform: translateX(115vw); }
+}
+@media (max-width: 850px), (max-height: 480px) {
+  .room-tools { top: 6px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); }
+  .room-player span { display: none; }
+  .room-tools .room-player { padding: 4px; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .arcade-camera { background-size: auto 100%; }
+  .arcade-stage { width: min(100vw, 74dvh); aspect-ratio: 1 / 1.24; }
+  .arcade-machines { top: 28%; gap: 2%; }
+  .machine { width: 46%; }
+  .room-title { left: 3%; width: 94%; top: 8%; }
+  .room-trophies { width: 12%; left: 10%; bottom: -4%; }
+  .arcade .room-workshop { width: 13%; bottom: -4%; right: 10%; }
+  .arcade[data-launch] .arcade-camera { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arcade *, .arcade[data-launch] .arcade-camera { animation: none; transition: none; }
+  .room-runner, .repair-sparks { display: none; }
+}

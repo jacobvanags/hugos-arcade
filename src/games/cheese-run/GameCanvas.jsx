@@ -1,34 +1,31 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { memo, useEffect, useRef, useCallback, useState } from 'react';
 import { Game, manifest, achievements } from './index.js';
 import { usePlayer } from '../../context/PlayerContext.jsx';
 import { useAchievements } from '../../context/AchievementContext.jsx';
-import { resumeAudio, playSFX, getMasterVolume, getSFXVolume, getMusicVolume } from '../../shared/audio-engine.js';
+import { resumeAudio, playSFX, playNote, getMasterVolume, getSFXVolume, getMusicVolume } from '../../shared/audio-engine.js';
 import TouchControls from '../../components/TouchControls.jsx';
 
-// Touch control layout for Cheese Run.
-// Left thumb: D-pad (left/right). Right thumb: Jump + Shoot + Weapon switch.
-// Positions use `bottom` and `left`/`right` so they anchor to screen corners
-// regardless of orientation or aspect ratio.
-const CHEESE_RUN_TOUCH_LAYOUT = [
-  // Movement + actions (bottom of screen)
+// Stable layouts keep a held thumb down through profile/score re-renders.
+const Pad = memo(TouchControls);
+const size = 'clamp(54px, 10vmin, 84px)';
+const edge = 'max(14px, env(safe-area-inset-bottom))';
+const next = `calc(24px + ${size})`;
+const above = `calc(${edge} + 10px + ${size})`;
+const pad = [
   { code: 'ArrowLeft', label: '◀', ariaLabel: 'Move left',
-    position: { bottom: 24, left: 24 }, size: 72 },
+    position: { bottom: edge, left: 14 }, size },
   { code: 'ArrowRight', label: '▶', ariaLabel: 'Move right',
-    position: { bottom: 24, left: 112 }, size: 72 },
-  { code: 'KeyE', label: 'Weapon', ariaLabel: 'Switch weapon',
-    position: { bottom: 112, right: 112 }, size: 64, fontSize: 13, shape: 'square' },
-  { code: 'KeyZ', label: 'Shoot', ariaLabel: 'Shoot',
-    position: { bottom: 24, right: 112 }, size: 80, fontSize: 16 },
-  // Jump also injects Space, which the game treats as Enter on menu screens —
-  // so tapping Jump at "Press ENTER to play" starts the level.
-  { code: 'Space', label: 'Jump', ariaLabel: 'Jump / Confirm',
-    position: { bottom: 24, right: 24 }, size: 80, fontSize: 16 },
-  // Menu controls (top of screen, away from action buttons)
+    position: { bottom: edge, left: next }, size },
+  { code: 'Space', label: 'Jump', ariaLabel: 'Jump',
+    position: { bottom: edge, right: 14 }, size, fontSize: 16 },
+  { code: 'KeyC', label: 'Dash', ariaLabel: 'Dash and dodge',
+    position: { bottom: above, right: 16 }, size: `calc(${size} - 6px)`, fontSize: 15 },
   { code: 'KeyP', label: '⏸', ariaLabel: 'Pause',
-    position: { top: 16, right: 88 }, size: 56, fontSize: 22, shape: 'square' },
-  { code: 'Escape', label: '✕', ariaLabel: 'Back / Menu',
-    position: { top: 16, right: 20 }, size: 56, fontSize: 22, shape: 'square' },
+    position: { top: 'max(10px, env(safe-area-inset-top))', right: 12 }, size: 46, shape: 'square' },
 ];
+const shootPad = [...pad, { code: 'KeyZ', label: 'Shoot', position: { bottom: edge, right: next }, size, fontSize: 15 }];
+const fullPad = [...shootPad, { code: 'KeyE', label: 'Swap', ariaLabel: 'Switch weapon',
+  position: { bottom: above, right: next }, size: `calc(${size} - 8px)`, fontSize: 14, shape: 'square' }];
 
 export default function GameCanvas({ onExit }) {
   const canvasRef = useRef(null);
@@ -38,6 +35,7 @@ export default function GameCanvas({ onExit }) {
   // Ref pointing at the game's input manager, so TouchControls can inject
   // virtual key presses once the game is initialized.
   const inputRef = useRef(null);
+  const [layout, setLayout] = useState(null);
 
   const { player, settings, submitScore, getHighScores, incrementPlayTime, incrementGamesPlayed, saveGameProgress, loadGameProgress } = usePlayer();
   const { unlock, isUnlocked, getAllAchievements, registerAchievements, unregisterAchievements } = useAchievements();
@@ -54,7 +52,8 @@ export default function GameCanvas({ onExit }) {
     canvas.focus();
 
     const handleInteraction = () => resumeAudio();
-    canvas.addEventListener('click', handleInteraction, { once: true });
+    canvas.addEventListener('pointerdown', handleInteraction, { once: true });
+    canvas.addEventListener('touchend', handleInteraction, { once: true });
     canvas.addEventListener('keydown', handleInteraction, { once: true });
 
     // Re-focus canvas on click so input never gets stuck
@@ -70,7 +69,7 @@ export default function GameCanvas({ onExit }) {
     }
 
     // Refocus when any key is pressed anywhere in the window
-    const windowKeyRefocus = (e) => {
+    const windowKeyRefocus = () => {
       if (canvas && document.activeElement !== canvas) {
         canvas.focus();
       }
@@ -88,7 +87,7 @@ export default function GameCanvas({ onExit }) {
       },
       audio: {
         playSFX: (freq, dur, type) => playSFX(freq, dur, type),
-        playNote: (note, dur) => {},
+        playNote,
         getMasterVolume,
         getSFXVolume,
         getMusicVolume,
@@ -117,6 +116,14 @@ export default function GameCanvas({ onExit }) {
     incrementGamesPlayed();
 
     let playTimeAccum = 0;
+    let lastLayout = null;
+    const hide = () => {
+      if (!document.hidden) return;
+      game.pause();
+      game.input.enable();
+      lastTimeRef.current = null;
+    };
+    document.addEventListener('visibilitychange', hide);
 
     function loop(timestamp) {
       if (!lastTimeRef.current) lastTimeRef.current = timestamp;
@@ -126,12 +133,18 @@ export default function GameCanvas({ onExit }) {
       try {
         game.update(dt);
         game.render(game.ctx || canvas.getContext('2d'));
+        const nextLayout = game.state === 'bonus' ? pad :
+          game.state === 'playing' ? (game.player.weapons.length > 1 ? fullPad : shootPad) : null;
+        if (lastLayout !== nextLayout) {
+          setLayout(nextLayout);
+          lastLayout = nextLayout;
+        }
       } catch (err) {
         console.error('Cheese Run loop error:', err);
         // CRITICAL: ensure input state is cleared even on error,
         // otherwise justPressed flags stay set forever and cause
         // the same error to repeat every frame (appears as freeze)
-        try { game.input.update(); } catch (_) {}
+        game.input.update();
       }
 
       // Periodically ensure canvas has focus so input works
@@ -161,6 +174,10 @@ export default function GameCanvas({ onExit }) {
       }
       canvas.removeEventListener('click', refocusCanvas);
       canvas.removeEventListener('mousedown', refocusCanvas);
+      canvas.removeEventListener('pointerdown', handleInteraction);
+      canvas.removeEventListener('touchend', handleInteraction);
+      canvas.removeEventListener('keydown', handleInteraction);
+      document.removeEventListener('visibilitychange', hide);
       if (parentDiv) {
         parentDiv.removeEventListener('click', refocusCanvas);
         parentDiv.removeEventListener('mousedown', refocusCanvas);
@@ -177,20 +194,24 @@ export default function GameCanvas({ onExit }) {
       alignItems: 'center',
       justifyContent: 'center',
       width: '100%',
-      height: '100vh',
-      backgroundColor: '#000',
+      height: '100dvh',
+      backgroundColor: '#0e1022',
+      overflow: 'hidden',
+      touchAction: 'none',
+      userSelect: 'none',
+      WebkitTouchCallout: 'none',
     }}>
       <canvas
         ref={canvasRef}
         style={{
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: '8px',
           outline: 'none',
-          maxWidth: '100%',
-          maxHeight: '100%',
+          width: 'min(100%, 133.333dvh)',
+          height: 'auto',
+          aspectRatio: '4 / 3',
+          touchAction: 'none',
         }}
       />
-      <TouchControls inputRef={inputRef} layout={CHEESE_RUN_TOUCH_LAYOUT} />
+      {layout && <Pad inputRef={inputRef} layout={layout} />}
     </div>
   );
 }

@@ -12,23 +12,35 @@ import { createSecretState, updateSecret, loadBonusRoom } from './systems/secret
 import { renderPlayer } from './rendering/player-renderer.js';
 import { renderEnemy } from './rendering/enemy-renderer.js';
 import { renderLevel, renderPickups, renderGoal, renderSecretObjects } from './rendering/level-renderer.js';
-import { renderHUD, renderLevelComplete, renderGameOver, renderPause } from './rendering/hud-renderer.js';
+import { renderHUD, renderLevelComplete, renderGameOver, renderPause, renderGate, hitPause, pauseRequested } from './rendering/hud-renderer.js';
 import { renderProjectiles, renderFloatingTexts, updateFloatingTexts, addFloatingText } from './rendering/effects-renderer.js';
-import { renderWorldMap, isNodeAccessible, isNodeVisible, hitTestDifficultyButton } from './rendering/map-renderer.js';
+import { renderWorldMap, isNodeAccessible, isNodeVisible, hitTestDifficultyButton, mapAction } from './rendering/map-renderer.js';
 import { renderTunnel, renderSecretFoundOverlay } from './rendering/tunnel-renderer.js';
+import { setupWorld, updateWorld, afterWorld } from './systems/world-system.js';
+import { renderWorld } from './rendering/world-renderer.js';
+import { setupBoss, updateBoss, hurtBoss, bossLocked } from './systems/boss-system.js';
+import { renderBoss, renderBossHUD } from './rendering/boss-renderer.js';
+import { createHome, openHideout, updateHideout, setupTreasure, updateTreasure } from './systems/hideout-system.js';
+import { renderHideout, renderTreasure } from './rendering/hideout-renderer.js';
+import { checkpointFlags, drawFlags } from './systems/checkpoints.js';
+import { createScore } from './systems/score.js';
 
 export const manifest = {
   id: 'cheese-run',
   title: 'Cheese Run',
   description: 'A brave mouse with a gun battles through an army of cats to find the golden cheese!',
   genre: ['platformer', 'action'],
-  version: '1.0.0',
+  version: '2.0.0',
   thumbnail: null,
   comingSoon: false,
   controls: {
     keyboard: {
-      'Arrow Keys / WASD': 'Move & Jump (double jump + wall jump!)',
+      'Arrows / WASD': 'Move • Jump twice or kick off a wall',
+      'Space': 'Jump (hold for height) / Confirm',
+      'C / Shift': 'Dash & dodge',
       'Z / X / Click': 'Shoot',
+      'F': 'Toggle auto-fire',
+      'H': 'Visit hideout from the map',
       'Q / E / 1-4': 'Switch Weapon',
       'P': 'Pause',
       'Escape': 'Exit',
@@ -46,7 +58,7 @@ export class Game {
     this.input = null;
     this.particles = null;
 
-    this.state = 'map'; // 'map' | 'playing' | 'paused' | 'complete' | 'dead' | 'tunnel' | 'bonus'
+    this.state = 'map';
     this.totalTime = 0;
     this.levelTime = 0;
 
@@ -57,7 +69,9 @@ export class Game {
 
     // Progression
     this.unlockedLevels = 1;
-    this.secretLevelsUnlocked = []; // array of level indices (9, 10, 11)
+    this.secretLevelsUnlocked = [];
+    this.home = createHome();
+    this.autoFire = false;
     this.unlockedWeapons = ['pistol'];
     this.lastWeaponUnlock = null;
     this.lastWeaponIdx = 0;
@@ -91,29 +105,73 @@ export class Game {
     this.ctx = canvas.getContext('2d');
     this.api = arcadeAPI;
     this.input = createInputManager(canvas);
+    // Shared input reports CSS pixels. Keep tap targets aligned when the
+    // canvas is letterboxed or enlarged on a tablet.
+    const getPointer = this.input.getMouse;
+    this.input.getMouse = () => {
+      const point = getPointer();
+      const rect = canvas.getBoundingClientRect?.();
+      if (rect?.width && rect.height) {
+        point.x *= config.width / rect.width;
+        point.y *= config.height / rect.height;
+      }
+      return point;
+    };
+    this.music = createScore(arcadeAPI);
     this.particles = createParticleSystem({ maxParticles: 500 });
 
     canvas.width = config.width;
     canvas.height = config.height;
 
-    const saved = this.api.progress.load('progress');
-    if (saved) {
-      this.unlockedLevels = saved.unlockedLevels || 1;
-      this.totalCatsDefeated = saved.totalCatsDefeated || 0;
-      this.totalScore = saved.totalScore || 0;
-      this.unlockedWeapons = saved.unlockedWeapons || ['pistol'];
-      this.secretLevelsUnlocked = saved.secretLevelsUnlocked || [];
-      if (saved.difficulty && config.difficulties[saved.difficulty]) {
-        this.difficulty = saved.difficulty;
-      }
-    }
+    this.setState(this.api.progress.load('progress') || {});
+    this.mouseMapX = mapNodes[this.selectedNode].x;
+    this.mouseMapY = mapNodes[this.selectedNode].y;
+  }
+
+  sound(name) { this.music?.play(name); }
+  shake(amount) {
+    if (this.camera && this.api.settings.screenShake !== false) shakeCamera(this.camera, amount);
+  }
+
+  hurtPlayer(amount = 1) {
+    const p = this.player;
+    if (!damagePlayer(p, amount)) return false;
+    this.shake(5);
+    this.sound('hurt');
+    if (this.api.settings.particles) emitExplosion(this.particles, p.x, p.y, { count: 9, color: '#ff5b76' });
+    return true;
+  }
+
+  toggleFire() {
+    this.autoFire = !this.autoFire;
+    if (this.player) this.player.autoFire = this.autoFire;
+    this.sound('tap');
+    this.saveProgress();
+  }
+
+  spawnPlayer(point, previous) {
+    const hp = config.worldHP[this.currentLevel.world] || config.player.maxHP;
+    const p = createPlayer(point.x, point.y, [...this.unlockedWeapons]);
+    Object.assign(p, {
+      hp, maxHP: hp, invincibleTimer: config.player.spawnSafetyTime,
+      currentWeaponIdx: Math.min(previous?.currentWeaponIdx ?? this.lastWeaponIdx, p.weapons.length - 1),
+      hat: this.home.hat, outfit: this.home.outfit, pet: this.home.pet,
+      mod: this.home.mod, autoFire: this.autoFire,
+      score: previous?.score || 0, catsDefeated: previous?.catsDefeated || 0,
+      damageTaken: Boolean(previous),
+    });
+    this.player = p;
+    this.camera = createCamera(p.y, this.currentLevel.height);
+    this.camera.x = Math.min(Math.max(0, this.currentLevel.width - config.width), Math.max(0, p.x - config.width / 2));
   }
 
   // ─── Level loading ────────────────────────────────────────────
 
   loadLevel(levelIdx) {
-    const level = levels[levelIdx];
-    if (!level) return;
+    const source = levels[levelIdx];
+    if (!source) return;
+    // Local mutable terrain: a collapsing shelf must not change replays.
+    const level = { ...source, goal: { ...source.goal }, tiles: source.tiles.map(row => row.slice()) };
 
     this.currentLevel = level;
     this.currentLevelIdx = levelIdx;
@@ -122,18 +180,10 @@ export class Game {
     this.lastWeaponUnlock = null;
     this.secretFoundFlash = 0;
 
-    // Set max HP based on world progression
-    const worldHP = config.worldHP[level.world] || config.player.maxHP;
-
-    this.player = createPlayer(level.spawn.x, level.spawn.y, [...this.unlockedWeapons]);
-    this.player.hp = worldHP;
-    this.player.maxHP = worldHP;
-
-    // Restore last selected weapon
-    this.player.currentWeaponIdx = Math.min(this.lastWeaponIdx, this.player.weapons.length - 1);
-
-    // Spawn safety
-    this.player.invincibleTimer = config.player.spawnSafetyTime;
+    this.boss = null;
+    this.runCheese = 0;
+    this.checkpoint = level.spawn;
+    this.spawnPlayer(level.spawn);
 
     this.enemies = [];
     this.pickups = [];
@@ -150,7 +200,8 @@ export class Game {
             const scaling = config.bossScaling[level.world];
             const diffMod = config.difficulties[this.difficulty] || config.difficulties[config.defaultDifficulty];
             if (scaling) {
-              const hp = Math.max(1, Math.round(enemy.hp * scaling.hpMult * diffMod.bossHpMult));
+              // Ensure all three signature phases play even on easy.
+              const hp = 4 + Math.round(enemy.hp * scaling.hpMult * diffMod.bossHpMult);
               enemy.currentHP = hp;
               enemy.hp = hp;
               enemy.shootInterval = enemy.shootInterval * scaling.shootMult;
@@ -163,14 +214,21 @@ export class Game {
       }
     }
 
-    this.camera = createCamera();
-    this.camera.x = Math.max(0, level.spawn.x - config.width / 2);
-    this.camera.y = Math.max(0, level.spawn.y - config.height / 2);
-
-    // Initialize secret state for this level
-    this.secretState = createSecretState(levelIdx, this.secretLevelsUnlocked);
-
     this.particles.clear();
+    this.secretState = createSecretState(levelIdx, this.secretLevelsUnlocked);
+    const boss = this.enemies.find(e => e.type === 'boss');
+    if (boss) setupBoss(this, boss);
+    this.patrols = this.enemies.filter(e => e.type !== 'boss');
+    this.flags = checkpointFlags(level, boss);
+    setupWorld(this);
+    setupTreasure(this);
+    if (this.secretState?.def.trigger.type === 'push') {
+      // Standable lip beneath the pot/cap, including its full push path.
+      const t = this.secretState.def.trigger;
+      const row = level.tiles[Math.ceil((t.y + t.height / 2) / config.tileSize)];
+      const col = Math.floor(t.x / config.tileSize);
+      for (let x = col - 2; x <= col + 2; x++) if (!row[x]) row[x] = 2;
+    }
   }
 
   loadBonusRoomFromSecret(secret) {
@@ -182,11 +240,9 @@ export class Game {
     this.state = 'bonus';
     this.levelTime = 0;
 
-    const worldHP = config.worldHP[room.world] || config.player.maxHP;
-    this.player = createPlayer(room.spawn.x, room.spawn.y, [...this.unlockedWeapons]);
-    this.player.hp = worldHP;
-    this.player.maxHP = worldHP;
-    this.player.currentWeaponIdx = Math.min(this.lastWeaponIdx, this.player.weapons.length - 1);
+    this.spawnPlayer(room.spawn);
+    this.checkpoint = room.spawn;
+    this.boss = null;
 
     this.enemies = [];
     this.pickups = [];
@@ -199,10 +255,6 @@ export class Game {
       }
     }
 
-    this.camera = createCamera();
-    this.camera.x = Math.max(0, room.spawn.x - config.width / 2);
-    this.camera.y = Math.max(0, room.spawn.y - config.height / 2);
-
     this.secretState = null;
     this.particles.clear();
   }
@@ -210,28 +262,45 @@ export class Game {
   // ─── Update loop ──────────────────────────────────────────────
 
   update(dt) {
+    // Bound physics travel to <10 px per step, even at 10 fps. Edge presses
+    // are consumed exactly once and never leak across a scene transition.
+    dt = Math.min(.1, Math.max(0, dt));
     this.totalTime += dt;
-
-    switch (this.state) {
-      case 'map':      this.updateMap(dt); break;
-      case 'playing':  this.updatePlaying(dt); break;
-      case 'bonus':    this.updateBonus(dt); break;
-      case 'paused':   this.updatePaused(dt); break;
-      case 'complete': this.updateComplete(dt); break;
-      case 'dead':     this.updateDead(dt); break;
-      case 'tunnel':   this.updateTunnel(dt); break;
+    const scene = this.state;
+    const steps = Math.max(1, Math.ceil(dt * 60));
+    const step = dt / steps;
+    for (let i = 0; i < steps && this.state === scene; i++) {
+      switch (scene) {
+        case 'map':      this.updateMap(step); break;
+        case 'hideout':  updateHideout(this, step); break;
+        case 'playing':  this.updatePlaying(step); break;
+        case 'bonus':    this.updateBonus(step); break;
+        case 'paused':   this.updatePaused(); break;
+        case 'complete': this.updateComplete(step); break;
+        case 'dead':     this.updateDead(step); break;
+        case 'tunnel':   this.updateTunnel(step); break;
+      }
+      this.input.update();
     }
-
-    this.input.update();
+    const encounter = this.boss?.alive && this.boss.mode !== 'waiting';
+    this.music?.tick(this.state === 'paused' ? -1 :
+      this.state === 'playing' ? (encounter ? 7 : this.currentLevel.world) : 6);
   }
 
   // ─── Map navigation ───────────────────────────────────────────
 
   updateMap(dt) {
-    if (this.input.isPressed('Escape')) {
+    const mouse = this.input.getMouse();
+    const action = mouse.clicked && mapAction(mouse.x, mouse.y);
+    if (this.input.isPressed('Escape') || action === 'exit') {
       this.api.exitToMenu();
       return;
     }
+    if (this.input.isPressed('KeyH') || action === 'home') {
+      openHideout(this);
+      return;
+    }
+    if (this.input.isPressed('KeyF') || action === 'auto') return this.toggleFire();
 
     const isAccessible = (node) => isNodeAccessible(node, this.unlockedLevels, this.secretLevelsUnlocked);
 
@@ -247,7 +316,7 @@ export class Game {
         const next = findNodeInDirection(this.selectedNode, dir, isAccessible);
         if (next !== null) {
           this.selectedNode = next;
-          this.api.audio.playSFX(300, 0.05, 'square');
+          this.sound('tap');
         }
       }
     }
@@ -260,7 +329,6 @@ export class Game {
     }
 
     // Click-to-select node (or difficulty button)
-    const mouse = this.input.getMouse();
     if (mouse.clicked) {
       const diffHit = hitTestDifficultyButton(mouse.x, mouse.y);
       if (diffHit && diffHit !== this.difficulty) {
@@ -272,15 +340,15 @@ export class Game {
         if (!isNodeVisible(node, this.unlockedLevels, this.secretLevelsUnlocked)) continue;
         const dx = mouse.x - node.x;
         const dy = mouse.y - node.y;
-        if (dx * dx + dy * dy < 20 * 20) {
+        if (dx * dx + dy * dy < 25 * 25) {
           if (isAccessible(node)) {
             if (this.selectedNode === node.id) {
               // Double-click / already selected → launch
               this.loadLevel(node.levelIdx);
-              this.api.audio.playSFX(440, 0.15, 'square');
+              this.sound('jump');
             } else {
               this.selectedNode = node.id;
-              this.api.audio.playSFX(300, 0.05, 'square');
+              this.sound('tap');
             }
           }
           break;
@@ -289,51 +357,126 @@ export class Game {
     }
 
     // Start level
-    if (this.input.isPressed('Enter') || this.input.isPressed('Space')) {
+    if (this.input.isPressed('Enter') || this.input.isPressed('Space') || action === 'play') {
       const node = mapNodes[this.selectedNode];
       if (node && isAccessible(node)) {
         this.loadLevel(node.levelIdx);
-        this.api.audio.playSFX(440, 0.15, 'square');
+        this.sound('jump');
       }
     }
   }
 
   // ─── Gameplay update ──────────────────────────────────────────
 
+  move(dt, bonus = false) {
+    const p = this.player;
+    p.flowX = 0;
+    p.slippery = false;
+    if (!bonus) updateWorld(this, dt);
+    updatePlayer(p, this.input, this.currentLevel.tiles, dt);
+    if (!bonus) afterWorld(this, dt);
+    if (p._touchedSpike) this.hurtPlayer(1);
+    if (p.motion) {
+      this.sound(p.motion);
+      if (this.api.settings.particles) {
+        emitExplosion(this.particles, p.x, p.y + 11, {
+          count: p.motion === 'land' ? 4 : 8, speed: 52,
+          color: p.motion === 'dash' ? '#82faff' : '#ffedca', gravity: 75,
+        });
+      }
+    }
+    if (p.pet) {
+      const follow = 1 - Math.exp(-dt * 9);
+      p.petX += (p.x - p.facing * 30 - p.petX) * follow;
+      p.petY += (p.y - 24 + 4 * Math.sin(p.clock * 5) - p.petY) * follow;
+    }
+  }
+
+  shoot() {
+    const p = this.player;
+    if (p.fireCooldown > 0) return;
+    // A gentle aim assist keeps airborne enemies accessible with two thumbs.
+    // Only acquire a visible target in front of the mouse, never behind it.
+    let angle = 0, closest = Infinity;
+    for (const e of this.enemies) {
+      if (!e.alive || e.x < this.camera.x || e.x > this.camera.x + config.width) continue;
+      const dx = (e.x - p.x) * p.facing;
+      const dy = e.y - p.y - 2;
+      if (dx < 0 || Math.abs(dy) > 32 + dx * (p.autoFire || e === this.boss ? .85 : .35)) continue;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= closest || dist > 480) continue;
+      angle = Math.atan2(dy, Math.max(8, dx - 12));
+      closest = dist;
+    }
+    if (!tryShoot(p, this.input, closest < Infinity)) return;
+    const weapon = getCurrentWeapon(p);
+    for (const b of createBullets(p.x + p.facing * 12, p.y + 2, p.facing, weapon)) {
+      const theta = angle + Math.atan2(b.vy, Math.abs(b.vx));
+      b.vx = p.facing * weapon.speed * Math.cos(theta);
+      b.vy = weapon.speed * Math.sin(theta);
+      this.projectiles.push(b);
+    }
+    this.sound(weapon.id === 'pistol' ? 'shot' : weapon.id);
+  }
+
+  hitEnemy(enemy, amount) {
+    return enemy === this.boss ? hurtBoss(this, enemy, amount) : damageEnemy(enemy, amount);
+  }
+
+  collect(dt) {
+    const player = this.player;
+    for (const p of this.pickups) {
+      if (p.collected) continue;
+      if (player.pet && p.type === 'cheese' && Math.hypot(player.x - p.x, player.y - p.y) < 98) {
+        p.x += (player.x - p.x) * dt * 14;
+        p.y += (player.y - p.y) * dt * 14;
+      }
+      if (!pickupOverlap(player, p)) continue;
+      p.collected = true;
+      if (p.type === 'cheese') {
+        player.score += config.pickups.cheese;
+        this.home.cheese++;
+        this.runCheese++;
+        this.saveProgress();
+        addFloatingText(this.floatingTexts, p.x, p.y - 10, `+${config.pickups.cheese}`, '#FFD700');
+        this.sound('pickup');
+        if (this.api.settings.particles) emitSparkle(this.particles, p.x, p.y, { count: 8, color: '#FFD700' });
+      } else if (p.type === 'heart') {
+        player.hp = Math.min(player.hp + 1, player.maxHP);
+        addFloatingText(this.floatingTexts, p.x, p.y - 10, '+HP', '#FF4466');
+        this.sound('flag');
+      } else if (p.type === 'reward') {
+        this.collectSecretReward();
+      }
+    }
+  }
+
+  die() {
+    this.retryState = this.state;
+    this.state = 'dead';
+    this.retryTimer = .62;
+    this.sound('lost');
+    if (this.api.settings.particles) emitExplosion(this.particles, this.player.x, this.player.y, {
+      count: 22, color: '#ff9954', speed: 115,
+    });
+  }
+
   updatePlaying(dt) {
     this.levelTime += dt;
     const level = this.currentLevel;
     const player = this.player;
 
-    if (this.input.isPressed('KeyP')) { this.state = 'paused'; return; }
+    if (pauseRequested(this.input)) { this.pauseFrom = 'playing'; this.state = 'paused'; return; }
     if (this.input.isPressed('Escape')) { this.state = 'map'; return; }
+    if (this.input.isPressed('KeyF')) this.toggleFire();
 
-    // ─── Player ───
-    updatePlayer(player, this.input, level.tiles, dt);
-
-    // Spike damage
-    if (player._touchedSpike) {
-      player._touchedSpike = false;
-      if (damagePlayer(player, 1)) {
-        shakeCamera(this.camera, 6);
-        this.api.audio.playSFX(150, 0.2, 'sawtooth');
-        if (this.api.settings.particles) {
-          emitExplosion(this.particles, player.x, player.y, { count: 8, color: '#FF4444' });
-        }
-      }
-    }
-
-    // ─── Shooting ───
-    if (tryShoot(player, this.input)) {
-      const weapon = getCurrentWeapon(player);
-      const bullets = createBullets(player.x + player.facing * 12, player.y + 2, player.facing, weapon);
-      for (const b of bullets) this.projectiles.push(b);
-      const freq = weapon.id === 'launcher' ? 200 : weapon.id === 'shotgun' ? 350 : weapon.id === 'machinegun' ? 700 : 600;
-      this.api.audio.playSFX(freq, weapon.id === 'machinegun' ? 0.03 : 0.06, 'square');
-    }
+    this.move(dt);
+    if (this.boss) updateBoss(this, dt);
+    if (!player.alive) return this.die();
+    this.shoot();
 
     // ─── Enemies ───
-    const enemyProjectiles = updateEnemies(this.enemies, level.tiles, player.x, player.y, dt);
+    const enemyProjectiles = updateEnemies(this.patrols, level.tiles, player.x, player.y, dt);
     for (const ep of enemyProjectiles) this.projectiles.push(ep);
 
     // ─── Projectiles ───
@@ -356,20 +499,20 @@ export class Game {
       if (bullet.explosive && bullet.splashRadius) {
         const splashed = checkSplashDamage(bullet.x, bullet.y, bullet.splashRadius, this.enemies, hit.enemyIdx);
         for (const si of splashed) {
-          if (damageEnemy(this.enemies[si], Math.max(1, bullet.damage - 1))) {
+          if (this.hitEnemy(this.enemies[si], Math.max(1, bullet.damage - 1))) {
             this.onEnemyKilled(this.enemies[si], player);
           }
         }
         if (this.api.settings.particles) {
           emitExplosion(this.particles, bullet.x, bullet.y, { count: 20, color: '#FF6644', speed: 120, gravity: 100 });
         }
-        shakeCamera(this.camera, 4);
+        this.shake(4);
       }
 
-      if (damageEnemy(enemy, bullet.damage)) {
+      if (this.hitEnemy(enemy, bullet.damage)) {
         this.onEnemyKilled(enemy, player);
-      } else {
-        this.api.audio.playSFX(400, 0.05, 'triangle');
+      } else if (enemy !== this.boss) {
+        this.sound('hit');
       }
     }
 
@@ -379,10 +522,7 @@ export class Game {
       const ep = this.projectiles[idx];
       if (!ep) continue;
       bulletsToRemove.add(idx);
-      if (damagePlayer(player, ep.damage)) {
-        shakeCamera(this.camera, 5);
-        this.api.audio.playSFX(120, 0.2, 'sawtooth');
-      }
+      this.hurtPlayer(ep.damage);
     }
 
     // Remove all hit projectiles at once (in reverse order to preserve indices)
@@ -394,7 +534,8 @@ export class Game {
     }
 
     // ─── Enemy-player contact ───
-    for (const e of this.enemies) {
+    for (const e of this.patrols) {
+      if (!player.alive || player.dashTimer) break;
       if (!e.alive) continue;
       if (!aabbOverlapEntities(player, e)) continue;
 
@@ -404,68 +545,54 @@ export class Game {
 
       if (isFallingOnTop) {
         player.vy = -config.player.enemyBounceForce;
+        player.cutting = false;
         player.canDoubleJump = true;
+        player.airDash = true;
         if (damageEnemy(e, 1)) {
           this.onEnemyKilled(e, player);
         } else {
-          this.api.audio.playSFX(300, 0.08, 'sine');
+          this.sound('bounce');
           addFloatingText(this.floatingTexts, e.x, e.y - 20, 'BONK!', '#FF8844');
         }
         if (this.api.settings.particles) {
           emitExplosion(this.particles, e.x, e.y - e.height / 2, { count: 6, color: '#FFAA44', speed: 50 });
         }
       } else {
-        if (damagePlayer(player, e.damage)) {
-          shakeCamera(this.camera, 5);
-          this.api.audio.playSFX(120, 0.2, 'sawtooth');
-          if (this.api.settings.particles) {
-            emitExplosion(this.particles, player.x, player.y, { count: 6, color: '#FF4444' });
-          }
+        if (this.hurtPlayer(e.damage)) {
           player.vx = (player.x < e.x ? -1 : 1) * 200;
           player.vy = -200;
+          player.kickTimer = .08;
         }
       }
     }
 
-    // ─── Pickups ───
-    for (const p of this.pickups) {
-      if (p.collected) continue;
-      if (pickupOverlap(player, p)) {
-        p.collected = true;
-        if (p.type === 'cheese') {
-          player.score += config.pickups.cheese;
-          addFloatingText(this.floatingTexts, p.x, p.y - 10, `+${config.pickups.cheese}`, '#FFD700');
-          this.api.audio.playSFX(880, 0.08, 'sine');
-          if (this.api.settings.particles) emitSparkle(this.particles, p.x, p.y, { count: 8, color: '#FFD700' });
-        } else if (p.type === 'heart') {
-          player.hp = Math.min(player.hp + 1, player.maxHP || config.player.maxHP);
-          addFloatingText(this.floatingTexts, p.x, p.y - 10, '+HP', '#FF4466');
-          this.api.audio.playSFX(660, 0.1, 'sine');
-        }
-      }
+    if (!player.alive) return this.die();
+    for (const flag of this.flags) {
+      if (flag.lit || player.x < flag.x) continue;
+      flag.lit = true;
+      this.checkpoint = flag;
+      this.sound('flag');
+      addFloatingText(this.floatingTexts, player.x, player.y - 32, 'Checkpoint!', '#89ffda');
+      if (this.api.settings.particles) emitSparkle(this.particles, flag.x, flag.y - 35, { count: 16, color: '#89ffda' });
     }
+    this.collect(dt);
+    const balance = this.home.cheese;
+    updateTreasure(this, dt);
+    this.runCheese += this.home.cheese - balance;
 
     // ─── Secret system ───
     if (this.secretState) {
       const event = updateSecret(this.secretState, player, dt);
       if (event === 'enter_tunnel') {
-        this.startTunnel(this.secretState);
+        return this.startTunnel(this.secretState);
       }
     }
 
     // ─── Goal ───
     const goal = level.goal;
-    if (pickupOverlap(player, { x: goal.x + 16, y: goal.y + 16 })) {
+    const toGoal = goal.y + 16 - player.y;
+    if (!bossLocked(this) && Math.abs(player.x - goal.x - 16) < 27 && toGoal >= -38 && toGoal < 24) {
       this.completeLevel();
-    }
-
-    // ─── Death ───
-    if (!player.alive) {
-      this.state = 'dead';
-      this.api.audio.playSFX(100, 0.4, 'sawtooth');
-      if (this.api.settings.particles) {
-        emitExplosion(this.particles, player.x, player.y, { count: 20, color: '#FF4444', speed: 100 });
-      }
     }
 
     updateCamera(this.camera, player.x, player.y, level.width, level.height, dt);
@@ -481,34 +608,10 @@ export class Game {
     const player = this.player;
 
     if (this.input.isPressed('Escape')) { this.state = 'map'; return; }
-
-    updatePlayer(player, this.input, level.tiles, dt);
-
-    // Pickups — including reward
-    for (const p of this.pickups) {
-      if (p.collected) continue;
-      if (pickupOverlap(player, p)) {
-        p.collected = true;
-        if (p.type === 'cheese') {
-          player.score += config.pickups.cheese;
-          addFloatingText(this.floatingTexts, p.x, p.y - 10, `+${config.pickups.cheese}`, '#FFD700');
-          this.api.audio.playSFX(880, 0.08, 'sine');
-          if (this.api.settings.particles) emitSparkle(this.particles, p.x, p.y, { count: 8, color: '#FFD700' });
-        } else if (p.type === 'heart') {
-          player.hp = Math.min(player.hp + 1, player.maxHP || config.player.maxHP);
-          addFloatingText(this.floatingTexts, p.x, p.y - 10, '+HP', '#FF4466');
-          this.api.audio.playSFX(660, 0.1, 'sine');
-        } else if (p.type === 'reward') {
-          // Collected the secret reward!
-          this.collectSecretReward();
-        }
-      }
-    }
-
-    // Fall off = return to map
-    if (player.y > level.tiles.length * config.tileSize + 100) {
-      this.state = 'map';
-    }
+    if (pauseRequested(this.input)) { this.pauseFrom = 'bonus'; this.state = 'paused'; return; }
+    this.move(dt, true);
+    if (!player.alive) return this.die();
+    this.collect(dt);
 
     updateCamera(this.camera, player.x, player.y, level.width, level.height, dt);
     this.particles.update(dt);
@@ -533,7 +636,7 @@ export class Game {
       secret: secretState,
     };
     this.state = 'tunnel';
-    this.api.audio.playSFX(180, 0.3, 'sawtooth');
+    this.sound('dash');
   }
 
   updateTunnel(dt) {
@@ -561,7 +664,7 @@ export class Game {
 
     this.secretFoundFlash = 3.0; // show overlay for 3 seconds
     this.saveProgress();
-    this.api.audio.playSFX(1200, 0.4, 'sine');
+    this.sound('win');
     addFloatingText(this.floatingTexts, this.player.x, this.player.y - 30, reward.name, '#FFD700');
     if (this.api.settings.particles) {
       emitSparkle(this.particles, this.player.x, this.player.y, { count: 40, color: '#FFD700', speed: 150 });
@@ -575,19 +678,25 @@ export class Game {
     player.catsDefeated++;
     this.totalCatsDefeated++;
     addFloatingText(this.floatingTexts, enemy.x, enemy.y - 20, `+${enemy.score}`, '#FFD700');
-    this.api.audio.playSFX(200, 0.15, 'square');
+    if (enemy !== this.boss) this.sound('hit');
     if (this.api.settings.particles) {
       emitExplosion(this.particles, enemy.x, enemy.y, { count: 12, color: enemy.bodyColor, speed: 80, gravity: 200 });
     }
     if (this.totalCatsDefeated >= 100) this.api.achievements.unlock('cheese-run-100-cats');
   }
 
-  updatePaused(dt) {
-    if (this.input.isPressed('KeyP') || this.input.isPressed('Escape')) this.state = 'playing';
+  updatePaused() {
+    const m = this.input.getMouse();
+    const action = m.clicked && hitPause(m.x, m.y);
+    if (action === 'auto' || this.input.isPressed('KeyF')) return this.toggleFire();
+    if (action === 'map' || this.input.isPressed('Escape')) this.state = 'map';
+    else if (action === 'resume' || this.input.isPressed('KeyP') || this.input.isPressed('Space') ||
+      this.input.isPressed('Enter')) this.state = this.pauseFrom || 'playing';
   }
 
   updateComplete(dt) {
-    if (this.input.isPressed('Enter') || this.input.isPressed('Space')) {
+    this.particles.update(dt);
+    if (this.input.isPressed('Enter') || this.input.isPressed('Space') || this.input.getMouse().clicked) {
       this.state = 'map';
     }
     if (this.input.isPressed('Escape')) this.state = 'map';
@@ -595,12 +704,22 @@ export class Game {
 
   updateDead(dt) {
     this.particles.update(dt);
-    if (this.input.isPressed('Enter') || this.input.isPressed('Space')) this.loadLevel(this.currentLevelIdx);
-    if (this.input.isPressed('Escape')) this.state = 'map';
+    if (this.input.isPressed('Escape')) { this.state = 'map'; return; }
+    this.retryTimer -= dt;
+    if (this.retryTimer <= 0 || this.input.isPressed('Enter') || this.input.isPressed('Space')) {
+      this.spawnPlayer(this.checkpoint, this.player);
+      this.projectiles.length = this.floatingTexts.length = 0;
+      this.state = this.retryState;
+      this.sound('bounce');
+    }
   }
 
   completeLevel() {
+    if (this.state !== 'playing' || !this.player.alive || bossLocked(this)) return;
     this.state = 'complete';
+    const reward = this.boss ? 8 : 4;
+    this.home.cheese += reward;
+    this.runCheese += reward;
     this.totalScore += this.player.score;
     this.lastWeaponIdx = this.player.currentWeaponIdx;
 
@@ -609,6 +728,7 @@ export class Game {
     // Only advance regular level progression for levels 0-17 (not secrets 18-20)
     if (completedIdx < 18 && completedIdx + 1 >= this.unlockedLevels) {
       this.unlockedLevels = completedIdx + 2;
+      if (completedIdx < 17) this.selectedNode = mapNodes.find(n => n.levelIdx === completedIdx + 1).id;
     }
 
     // Weapon unlock
@@ -616,11 +736,10 @@ export class Game {
     if (weaponReward && !this.unlockedWeapons.includes(weaponReward)) {
       this.unlockedWeapons.push(weaponReward);
       this.lastWeaponUnlock = weaponReward;
-      this.api.audio.playSFX(1200, 0.3, 'sine');
     }
 
     this.saveProgress();
-    this.api.audio.playSFX(880, 0.3, 'sine');
+    this.sound('win');
     if (this.api.settings.particles && this.player) {
       emitSparkle(this.particles, this.player.x, this.player.y, { count: 30, color: '#FFD700', speed: 120 });
     }
@@ -646,18 +765,11 @@ export class Game {
     if (!config.difficulties[diff]) return;
     this.difficulty = diff;
     this.saveProgress();
-    this.api.audio.playSFX(520, 0.06, 'square');
+    this.sound('tap');
   }
 
   saveProgress() {
-    this.api.progress.save('progress', {
-      unlockedLevels: this.unlockedLevels,
-      totalCatsDefeated: this.totalCatsDefeated,
-      totalScore: this.totalScore,
-      unlockedWeapons: this.unlockedWeapons,
-      secretLevelsUnlocked: this.secretLevelsUnlocked,
-      difficulty: this.difficulty,
-    });
+    this.api.progress.save('progress', this.getState());
   }
 
   // ─── Render ───────────────────────────────────────────────────
@@ -667,14 +779,10 @@ export class Game {
 
     switch (this.state) {
       case 'map':
-        renderWorldMap(ctx, {
-          selectedNode: this.selectedNode,
-          unlockedLevels: this.unlockedLevels,
-          secretLevelsUnlocked: this.secretLevelsUnlocked,
-          mouseMapX: this.mouseMapX,
-          mouseMapY: this.mouseMapY,
-          difficulty: this.difficulty,
-        }, this.totalTime);
+        renderWorldMap(ctx, this, this.totalTime);
+        break;
+      case 'hideout':
+        renderHideout(ctx, this);
         break;
       case 'tunnel':
         if (this.activeTunnel) {
@@ -685,7 +793,12 @@ export class Game {
       case 'paused':
       case 'complete':
       case 'dead':
-        this.renderGameplay(ctx);
+        if ((this.state === 'paused' && this.pauseFrom === 'bonus') ||
+            (this.state === 'dead' && this.retryState === 'bonus')) this.renderBonusRoom(ctx);
+        else this.renderGameplay(ctx);
+        if (this.state === 'paused') renderPause(ctx, this);
+        if (this.state === 'complete') renderLevelComplete(ctx, this);
+        if (this.state === 'dead') renderGameOver(ctx, this);
         break;
       case 'bonus':
         this.renderBonusRoom(ctx);
@@ -700,21 +813,26 @@ export class Game {
 
     ctx.save();
     ctx.translate(offset.x, offset.y);
-    renderLevel(ctx, level, worldTheme, this.camera, this.totalTime);
-    renderPickups(ctx, this.pickups, this.totalTime);
-    renderGoal(ctx, level.goal, this.totalTime, level.secret);
-    renderSecretObjects(ctx, this.secretState, this.totalTime);
-    for (const e of this.enemies) renderEnemy(ctx, e);
+    renderLevel(ctx, level, worldTheme, this.camera, this.levelTime);
+    renderWorld(ctx, this);
+    drawFlags(ctx, this.flags, this.levelTime);
+    renderPickups(ctx, this.pickups, this.levelTime);
+    if (bossLocked(this)) renderGate(ctx, level.goal);
+    else renderGoal(ctx, level.goal, this.levelTime, level.secret);
+    renderSecretObjects(ctx, this.secretState, this.levelTime);
+    renderTreasure(ctx, this);
+    for (const e of this.patrols) {
+      if (Math.abs(e.x - this.camera.x - config.width / 2) < config.width / 2 + 70) renderEnemy(ctx, e);
+    }
+    if (this.boss) renderBoss(ctx, this);
     renderProjectiles(ctx, this.projectiles);
     if (this.player) renderPlayer(ctx, this.player);
     this.particles.render(ctx);
     renderFloatingTexts(ctx, this.floatingTexts);
     ctx.restore();
 
-    if (this.player) renderHUD(ctx, this.player, level, this.totalTime);
-    if (this.state === 'paused') renderPause(ctx);
-    else if (this.state === 'complete') renderLevelComplete(ctx, this.player.score, level.name, this.totalTime, this.lastWeaponUnlock);
-    else if (this.state === 'dead') renderGameOver(ctx, this.player.score, this.totalTime);
+    renderHUD(ctx, this, bossLocked(this));
+    if (this.boss) renderBossHUD(ctx, this);
   }
 
   renderBonusRoom(ctx) {
@@ -746,14 +864,14 @@ export class Game {
       ctx.fillStyle = '#FFD700';
       ctx.font = 'bold 20px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(level.name || 'Secret Area', config.width / 2, 40);
+      ctx.fillText(level.name || 'Secret Area', config.width / 2, 88);
       ctx.font = '12px monospace';
       ctx.fillStyle = '#AAA';
-      ctx.fillText('Find the special item!', config.width / 2, 60);
+      ctx.fillText('Find the special item!', config.width / 2, 108);
       ctx.globalAlpha = 1;
     }
 
-    if (this.player) renderHUD(ctx, this.player, level, this.totalTime);
+    renderHUD(ctx, this, false, true);
 
     // Secret found flash overlay
     if (this.secretFoundFlash > 0 && this.bonusSecret) {
@@ -761,10 +879,18 @@ export class Game {
     }
   }
 
-  pause() { if (this.state === 'playing') this.state = 'paused'; this.input.disable(); }
-  resume() { if (this.state === 'paused') this.state = 'playing'; this.input.enable(); }
+  pause() {
+    if (this.state === 'playing' || this.state === 'bonus') {
+      this.pauseFrom = this.state;
+      this.state = 'paused';
+    }
+    this.music?.tick(-1);
+    this.input.disable();
+  }
+  resume() { if (this.state === 'paused') this.state = this.pauseFrom || 'playing'; this.input.enable(); }
 
   destroy() {
+    this.music?.destroy();
     this.input.destroy();
     this.saveProgress();
     this.api.scores.submit(this.totalScore, { totalCats: this.totalCatsDefeated });
@@ -776,9 +902,11 @@ export class Game {
       totalScore: this.totalScore,
       totalCatsDefeated: this.totalCatsDefeated,
       selectedNode: this.selectedNode,
-      unlockedWeapons: this.unlockedWeapons,
-      secretLevelsUnlocked: this.secretLevelsUnlocked,
+      unlockedWeapons: [...this.unlockedWeapons],
+      secretLevelsUnlocked: [...this.secretLevelsUnlocked],
       difficulty: this.difficulty,
+      home: JSON.parse(JSON.stringify(this.home)),
+      autoFire: this.autoFire,
     };
   }
 
@@ -787,9 +915,13 @@ export class Game {
       this.unlockedLevels = state.unlockedLevels || 1;
       this.totalScore = state.totalScore || 0;
       this.totalCatsDefeated = state.totalCatsDefeated || 0;
-      this.selectedNode = state.selectedNode || 0;
-      this.unlockedWeapons = state.unlockedWeapons || ['pistol'];
-      this.secretLevelsUnlocked = state.secretLevelsUnlocked || [];
+      this.unlockedWeapons = [...(state.unlockedWeapons || ['pistol'])];
+      this.secretLevelsUnlocked = [...(state.secretLevelsUnlocked || [])];
+      const selected = mapNodes[state.selectedNode];
+      this.selectedNode = selected && isNodeAccessible(selected, this.unlockedLevels, this.secretLevelsUnlocked)
+        ? selected.id : mapNodes.find(n => n.levelIdx === Math.min(17, this.unlockedLevels - 1))?.id || 0;
+      this.home = createHome(state.home);
+      this.autoFire = state.autoFire ?? (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
       if (state.difficulty && config.difficulties[state.difficulty]) {
         this.difficulty = state.difficulty;
       }

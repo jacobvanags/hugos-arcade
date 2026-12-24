@@ -5,6 +5,28 @@
 import { config } from '../config.js';
 import { TOWER_TYPES } from '../data/tower-defs.js';
 import { roundedRect } from '../../../shared/canvas-utils.js';
+import { ARC_RANGE, CLOUD_LIFE } from '../systems/tower-combos.js';
+import { handleTowerPanelClick } from './tower-panel.js';
+
+const tips = {
+  cryo: ['#9ceaff', 'SHATTER  •  Pair with Mortar', 'Ice shards mark targets for one 2× hit.'],
+  mortar: ['#9ceaff', 'SHATTER  •  Pair with Cryo', 'Shells and splash deal 2× to icy targets.'],
+  tesla: ['#79f2ff', 'CONDUCT  •  Cover a water crossing', '+50% damage to enemies in water.',
+    `First wet hit arcs to 2 more in ${ARC_RANGE}px.`],
+  venom: ['#adff7b', 'IGNITION  •  Pair with Plasma', `Leaves a ${CLOUD_LIFE}s cloud at half poison DPS.`,
+    'Plasma blasts ignite the cloud.'],
+  plasma: ['#ffbd70', 'IGNITION  •  Pair with Venom', 'Blast a cloud for an extra explosion:',
+    'shot damage + 2s of poison, past armor.'],
+  support: ['#78ffc1', 'LINK  •  Place drones in relay range', 'Share the best damage, speed and range.',
+    '+5% damage per extra drone (max +15%).'],
+};
+
+function addComboTip(lines, type) {
+  if (!tips[type]) return;
+  const [color, title, ...details] = tips[type];
+  lines.push({ text: title, color, font: 'bold 10px monospace' });
+  for (const text of details) lines.push({ text, color: '#cad6e8', font: '10px monospace' });
+}
 
 /**
  * Build tooltip lines for a tower button (sidebar hover).
@@ -41,6 +63,7 @@ export function buildTowerButtonTooltip(towerKey) {
     lines.push({ text: `Buff radius: ${def.baseBuffRadius}px`, color: '#44ff88', font: '9px monospace' });
   }
 
+  addComboTip(lines, towerKey);
   lines.push({ text: `Cost: $${def.baseCost}`, color: '#ffd700', font: 'bold 10px monospace' });
 
   return lines;
@@ -69,17 +92,26 @@ export function buildPlacedTowerTooltip(tower) {
     lines.push({ text: stats.join(' | '), color: '#6a7490', font: '9px monospace' });
   }
 
-  // Buffed indicator
-  if (tower.buffed) {
-    lines.push({ text: 'BUFFED', color: '#00ff88', font: 'bold 9px monospace' });
+  if (tower.offline) {
+    lines.push({ text: 'HACKED  •  Weapons and abilities offline', color: '#ff819a', font: 'bold 10px monospace' });
+  } else if (tower.droneBuff) {
+    const b = tower.droneBuff;
+    const bonuses = [`+${Math.round(b.damage * 100)}% DMG`];
+    if (b.speed) bonuses.push(`−${Math.round(b.speed * 100)}% delay`);
+    if (b.range) bonuses.push(`+${Math.round(b.range * 100)}% RNG`);
+    lines.push({ text: `LINK ×${tower.networkSize}  ${bonuses.join('  ')}`, color: '#72ffbc', font: 'bold 10px monospace' });
+    if (b.detect) lines.push({ text: 'Cloak detection online', color: '#72ffbc' });
+  } else if (tower.buffed) {
+    lines.push({ text: 'OVERCHARGED', color: '#ffdb67', font: 'bold 10px monospace' });
   }
+  addComboTip(lines, tower.type);
 
   // Upgrade levels
   const upgLevels = tower.upgrades.map((u, i) => `${def.upgradePaths[i].name.substring(0, 3)}:${u}`).join(' ');
-  lines.push({ text: upgLevels, color: '#555', font: '8px monospace' });
+  lines.push({ text: upgLevels, color: '#a1aec6', font: '10px monospace' });
 
   // Targeting
-  lines.push({ text: `Target: ${tower.targetingMode}`, color: '#555', font: '8px monospace' });
+  if (rate > 0) lines.push({ text: `Target: ${tower.targetingMode}`, color: '#a1aec6', font: '10px monospace' });
 
   // Sell value
   const sellValue = Math.floor(tower.totalSpent * config.sellRefund);
@@ -114,6 +146,9 @@ export function buildEnemyTooltip(enemy) {
   if (enemy.slowDuration > 0) {
     lines.push({ text: `Slowed ${Math.round((1 - enemy.slowFactor) * 100)}%`, color: '#88ddff', font: '9px monospace' });
   }
+  if (enemy.frostTime > 0) {
+    lines.push({ text: `Mortar 2× ready • ${enemy.frostTime.toFixed(1)}s`, color: '#9ceaff', font: 'bold 10px monospace' });
+  }
   if (enemy.cloaked && !enemy.revealed) {
     lines.push({ text: 'Cloaked', color: '#aa44ff', font: '9px monospace' });
   }
@@ -125,29 +160,13 @@ export function buildEnemyTooltip(enemy) {
  * Check if mouse is hovering a sidebar tower button.
  * Returns tower type key or null.
  */
-export function getHoveredTowerButton(mx, my) {
-  const sb = config.sidebar;
-  if (mx < sb.x) return null;
-
-  const cols = 2;
-  const btnW = 104;
-  const btnH = 44;
-  const gapX = 8;
-  const gapY = 6;
-  const startX = sb.x + 10;
-  const startY = 40;
-  const towerKeys = ['blaster', 'railgun', 'plasma', 'cryo', 'tesla', 'support', 'missile', 'laser'];
-
-  for (let i = 0; i < towerKeys.length; i++) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const bx = startX + col * (btnW + gapX);
-    const by = startY + row * (btnH + gapY);
-    if (mx >= bx && mx <= bx + btnW && my >= by && my <= by + btnH) {
-      return towerKeys[i];
-    }
-  }
-  return null;
+export function getHoveredTowerButton(mx, my, gs = {}) {
+  if (mx < config.sidebar.x || my < 34) return null;
+  // Reuse the panel's grouped grid and scrolling hit test.
+  const hit = handleTowerPanelClick(mx, my, {
+    sidebarScrollY: gs.sidebarScrollY, allowedTowerClasses: gs.allowedTowerClasses, heroesPlaced: {},
+  });
+  return hit?.action === 'selectTower' ? hit.towerType : null;
 }
 
 /**
@@ -180,6 +199,7 @@ export function renderTooltip(ctx, gs) {
   const { x, y, lines } = gs.tooltip;
   if (!lines || lines.length === 0) return;
 
+  ctx.save();
   const padding = 8;
   const lineHeight = 14;
   const defaultFont = '10px monospace';
@@ -197,6 +217,7 @@ export function renderTooltip(ctx, gs) {
 
   // Position — prefer above cursor, stay in bounds
   let tx = Math.min(x, config.width - boxW - 4);
+  if (x >= config.sidebar.x) tx = config.sidebar.x - boxW - 8;
   let ty = y - boxH - 12;
   if (ty < 4) ty = y + 20;
   if (tx < 4) tx = 4;
@@ -214,4 +235,5 @@ export function renderTooltip(ctx, gs) {
     ctx.textBaseline = 'top';
     ctx.fillText(line.text, tx + padding, ty + padding + i * lineHeight);
   }
+  ctx.restore();
 }

@@ -3,22 +3,23 @@
  */
 import { ENEMY_TYPES, getScaledHp, getScaledShield } from '../data/enemy-defs.js';
 import { advanceEnemy, getPathLength } from './path-system.js';
+import { breakPart, initBoss, positionFighter, positionParts, removeBoss, tickBoss } from './boss-system.js';
 import { vecDist } from '../../../shared/math-utils.js';
 
 let nextId = 1;
-
+const arenaBosses = new Set(['carrier', 'worm', 'hacker', 'aegis', 'fortress']);
 export function createEnemySystem() {
   return {
     /**
      * Spawn a single enemy of the given type.
      */
-    spawnEnemy(gs, typeName, pathIndex, wave) {
+    spawnEnemy(gs, typeName, pathIndex, wave, origin = null) {
       const def = ENEMY_TYPES[typeName];
-      if (!def) return;
+      if (!def || (def.internal && !origin)) return;
 
       const path = gs.paths[pathIndex] || gs.paths[0];
       const waypoints = path.waypoints;
-      const start = waypoints[0];
+      const start = origin || waypoints[0];
 
       // Apply difficulty multipliers
       const hpMult = gs.enemyHpMult || 1.0;
@@ -32,22 +33,25 @@ export function createEnemySystem() {
       const enemy = {
         id: nextId++,
         type: typeName,
+        isBoss: !!def.isBoss,
+        pathIndex,
+        spawnWave: wave,
         x: start.x,
         y: start.y,
-        angle: 0,
+        angle: origin?.angle ?? 0,
         hp: baseHp,
         maxHp: baseHp,
         speed: baseSpeed,
         currentSpeed: baseSpeed,
         armor: def.armor,
         reward: def.reward,
-        liveDrain: def.liveDrain,
+        liveDrain: gs.mode === 'arena' && arenaBosses.has(typeName) ? 100 : def.liveDrain,
         color: def.color,
         size: def.size,
         waypoints,
-        pathDistance: 0,
-        pathProgress: 0,
-        pathLength: getPathLength(waypoints),
+        pathDistance: origin?.pathDistance ?? 0,
+        pathProgress: origin?.pathProgress ?? 0,
+        pathLength: origin?.pathLength ?? getPathLength(waypoints),
         // Status effects
         slowFactor: 1.0,
         slowDuration: 0,
@@ -81,14 +85,19 @@ export function createEnemySystem() {
       };
 
       gs.enemies.push(enemy);
+      if (enemy.isBoss) {
+        advanceEnemy(enemy, 0);
+        initBoss(this, gs, enemy);
+      }
 
       // Swarm: spawn extra copies with slight delay
       if (def.spawnCount && def.spawnCount > 1) {
         for (let i = 1; i < def.spawnCount; i++) {
-          const clone = { ...enemy, id: nextId++, pathDistance: -i * def.speed * def.spawnDelay };
+          const clone = { ...enemy, id: nextId++, dots: [], pathDistance: -i * def.speed * def.spawnDelay };
           gs.enemies.push(clone);
         }
       }
+      return enemy;
     },
 
     /**
@@ -116,12 +125,18 @@ export function createEnemySystem() {
           }
         }
 
-        // Move along path
-        const reached = advanceEnemy(e, dt);
-        if (reached) {
-          gs.lives -= e.liveDrain;
-          gs.enemies.splice(i, 1);
-          continue;
+        // Components take damage independently but move with their owner.
+        if (!e.parentId) {
+          if (e.isBoss) tickBoss(this, gs, e, dt);
+          if (advanceEnemy(e, dt)) {
+            const lethal = e.isBoss && (gs.mode === 'quick' || gs.mode === 'story');
+            gs.lives = lethal ? 0 : gs.lives - e.liveDrain;
+            if (e.isBoss) removeBoss(gs, e, false);
+            gs.enemies.splice(i, 1);
+            continue;
+          }
+          if (e.parts) positionParts(e);
+          if (e.type === 'fighter') positionFighter(e, dt);
         }
 
         // DOT effects
@@ -229,9 +244,18 @@ export function createEnemySystem() {
      * @param {number} [armorPierce=0] - Ignores this much armor
      */
     damageEnemy(enemy, damage, gs, armorPierce = 0) {
+      if (enemy.hp <= 0 || enemy.burrowed) return false;
+      // A projectile aimed at the satellite can intersect the hull first.
+      // Route impacts into the generator without spilling damage onto the core.
+      if (enemy.parts?.generator?.hp > 0) {
+        this.damageEnemy(enemy.parts.generator, damage, gs, armorPierce);
+        return false;
+      }
+
       // Armor reduction (reduced by armor pierce)
       const effectiveArmor = Math.max(0, enemy.armor - armorPierce);
       let effectiveDamage = Math.max(1, damage - effectiveArmor);
+      if (enemy.parts?.plating?.hp > 0) effectiveDamage *= 0.4;
 
       // Damage amplification (from Disruptor)
       if (enemy.damageAmp > 0) {
@@ -258,6 +282,11 @@ export function createEnemySystem() {
 
       if (enemy.hp <= 0) {
         enemy.hp = 0;
+        if (enemy.parentId) {
+          breakPart(gs, enemy);
+          return true;
+        }
+        if (enemy.isBoss) removeBoss(gs, enemy, true);
         // Apply map cash multiplier + bonus cash from laser drone salvage
         let cashReward = Math.floor(enemy.reward * (gs.cashMultiplier || 1.0));
         // Challenge mode: half cash earn multiplier
@@ -274,7 +303,7 @@ export function createEnemySystem() {
         gs.cash += cashReward;
         gs.totalCashEarned += cashReward;
         gs.enemiesKilled++;
-        if (enemy.type === 'boss' || enemy.type === 'veia' || enemy.type === 'titan' || enemy.type === 'phantom' || enemy.type === 'broodmother') {
+        if (enemy.isBoss) {
           gs.bossesKilled++;
         }
         // Notify kill callback (particles, floating text, etc.)
@@ -337,6 +366,7 @@ export function createEnemySystem() {
      * Apply slow effect to an enemy.
      */
     slowEnemy(enemy, factor, duration) {
+      if (enemy.burrowed) return;
       // Only apply if this is a stronger slow
       if (factor < enemy.slowFactor || enemy.slowDuration <= 0) {
         enemy.slowFactor = factor;
@@ -349,6 +379,7 @@ export function createEnemySystem() {
      * Apply damage amplification to an enemy (Disruptor).
      */
     applyDamageAmp(enemy, amp, duration) {
+      if (enemy.burrowed) return;
       // Use strongest amp
       if (amp > enemy.damageAmp || enemy.damageAmpDuration <= 0) {
         enemy.damageAmp = amp;
@@ -360,6 +391,7 @@ export function createEnemySystem() {
      * Apply DOT effect to an enemy (Venom Spitter).
      */
     applyDot(enemy, dps, duration) {
+      if (enemy.burrowed) return;
       if (!enemy.dots) enemy.dots = [];
       // Stack DOTs — each application is independent
       enemy.dots.push({ dps, remaining: duration });

@@ -13,12 +13,17 @@ export const config = {
   player: {
     width: 20,
     height: 24,
-    speed: 200,
-    jumpForce: 420,
-    doubleJumpForce: 360,
-    wallJumpForceX: 260,
-    wallJumpForceY: 380,
-    wallSlideSpeed: 60,    // max fall speed when sliding on wall
+    speed: 235,
+    jumpForce: 465,
+    doubleJumpForce: 415,
+    wallJumpForceX: 290,
+    wallJumpForceY: 450,
+    wallSlideSpeed: 78,
+    coyoteTime: 0.11,
+    jumpBuffer: 0.14,
+    dashSpeed: 575,
+    dashDuration: 0.145,
+    dashCooldown: 0.78,
     gravity: 1100,
     maxFallSpeed: 600,
     fireRate: 0.2,
@@ -114,8 +119,8 @@ export const config = {
 
   /** Which weapon unlocks after completing each level (0-indexed) */
   weaponUnlocks: {
-    5: 'shotgun',      // complete Kitchen boss (level 6) → unlock Cheese Blaster
-    11: 'machinegun',  // complete Garden boss (level 12) → unlock Rat-a-Tat
+    5: 'shotgun',      // complete Pantry boss (level 6) → unlock Cheese Blaster
+    11: 'machinegun',  // complete Sewer boss (level 12) → unlock Rat-a-Tat
     17: 'launcher',    // complete Warehouse boss (level 18) → unlock Cheddar Cannon
   },
 
