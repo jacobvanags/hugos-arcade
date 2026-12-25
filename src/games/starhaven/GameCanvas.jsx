@@ -10,13 +10,14 @@ import { population } from './colony';
 import { draw, target } from './interface';
 import { crewAt, pan, position, tileAt } from './landscape';
 import { open } from './panels';
+import { buildings } from './industry';
 
 const song = theme(90, 60, 'major', 'bells', 'drift', '16452541',
   '5--.38-9 a--8.6-. 4--.68-b 9---.5.. 6-4.2-46 7-9.5--. 8-.64-23 1----.3.');
 const keys = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   Enter: 'a', ' ': 'a', Escape: 'b', x: 'x', y: 'y', q: 'lb', e: 'rb',
-  m: 'start', t: 'view', '-': 'lt', '+': 'rt', '=': 'rt',
+  m: 'start', t: 'view', r: 'rs', '-': 'lt', '+': 'rt', '=': 'rt',
 };
 
 function checkTrophies(state, unlock) {
@@ -107,7 +108,7 @@ export default function GameCanvas({ onExit }) {
       move(e);
       el.setPointerCapture(e.pointerId);
       const { x, y } = ui.pointer, hit = target(ui, ui.pointer);
-      drag = { x, y, hit, cam: ui.cam, pan: !hit && onMap() && x < 790 && y >= 190 && y < 595 };
+      drag = { x, y, hit, cam: ui.cam, pan: !hit && ui.water === null && onMap() && x < 790 && y >= 190 && y < 595 };
     }
     function up(e) {
       if (!drag || !e.isPrimary) return;
@@ -118,8 +119,9 @@ export default function GameCanvas({ onExit }) {
         if (hit) select(hit);
         else if (onMap()) {
           const colony = game.state.colonies[game.state.active];
-          const person = ui.kind ? null : crewAt(colony, ui.cam, time, x, y);
           const tile = tileAt(x, y, ui.cam);
+          const source = buildings[colony.sites[tile]]?.makes === 'water';
+          const person = ui.kind || source || ui.water !== null ? null : crewAt(colony, ui.cam, time, x, y);
           if (person !== null) select(open('people', { person }));
           else if (tile >= 0) select({ type: 'site', tile });
           else select({ type: 'cancel' });
@@ -130,15 +132,15 @@ export default function GameCanvas({ onExit }) {
     }
     function endDrag() { drag = null; }
     function wheel(e) {
-      if (!onMap()) return;
+      if (!onMap() || ui.water !== null) return;
       e.preventDefault();
       select({ type: 'zoom', step: -e.deltaY });
     }
     function loop(now) {
       frame = requestAnimationFrame(loop);
-      const pad = controller.poll(now, game.state.event ? 'event' : ui.stack.at(-1)?.id ?? (ui.map ? 'map' : 'panel'));
+      const pad = controller.poll(now, ui.stack.at(-1)?.id ?? (game.state.event ? 'event' : ui.map ? 'map' : 'panel'));
       if (pad) {
-        const key = ['a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'view', 'lt', 'rt'].find(k => pad.pressed[k]) || pad.move;
+        const key = ['a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'view', 'lt', 'rt', 'rs'].find(k => pad.pressed[k]) || pad.move;
         if (key) { ui.pad = true; input(key); paint(); }
       }
       music.tick(song);
@@ -176,7 +178,7 @@ export default function GameCanvas({ onExit }) {
 
   return (
     <main style={{ display: 'grid', placeItems: 'center', height: '100dvh', background: '#080f23' }}>
-      <canvas ref={canvas} width="1152" height="720" aria-label="Starhaven colony. M for Command, arrows to navigate, Enter to select, X for map, T for speed, Y to end sol, Escape to go back."
+      <canvas ref={canvas} width="1152" height="720" aria-label="Starhaven. M for menu, arrows to navigate, Enter to select, X for map, R for research, T for speed, Y to end sol, Escape to go back."
         style={{ width: 'min(100vw, 160dvh)', height: 'auto', touchAction: 'none' }} />
     </main>
   );

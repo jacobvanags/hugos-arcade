@@ -3,7 +3,7 @@ import { coordinates } from './planets.js';
 import { foundation, lifeSupport } from './phases.js';
 
 export function guiding(s, ui) {
-  if (!s.colonies[s.active].phase || ui.tab !== 0) return false;
+  if (!s.colonies[s.active].phase || ui.tab !== 0 || ui.water != null) return false;
   return ui.guide ?? (s.mode === 'campaign' && !s.active && !s.colonies.slice(1).some(Boolean) && !s.flights.length);
 }
 
@@ -76,11 +76,11 @@ export function lesson(s, c, w, f) {
     if (!c.eta) return ask('Ready for people', 'The base has food, water, air and beds. Bring down the first four settlers.', 'Call first settlers', { type: 'invite' });
     return next('Crew inbound', c.eta > s.sol ? `The shuttle lands on sol ${c.eta}. Keep the base powered until then.` : 'The base is safe again. Bring the shuttle down from orbit.');
   }
+  if (f.water < 0 && has('reclaimer')) {
+    return ask('Water is falling', `You use ${-f.water} more water than you make each sol. Connect a pipe or upgrade the reclaimer.`, 'Show water supply', { type: 'water' });
+  }
   if (f.risk) {
     const good = f.risk.good;
-    if (good === 'water' && !w.ice && has('reclaimer')) {
-      return ask('Low water', 'Upgrade the reclaimer or build a pipeline on a tile next to it.', 'Inspect reclaimer', { type: 'site', tile: c.sites.indexOf('reclaimer') });
-    }
     return build(good === 'water' ? (w.ice ? 'pump' : 'reclaimer') : good === 'food' ? 'farm' : 'air',
       `Low ${good}`, `We’re using more ${good} than we produce. Increase the supply before more people arrive.`);
   }

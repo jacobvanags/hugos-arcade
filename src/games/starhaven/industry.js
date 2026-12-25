@@ -285,7 +285,7 @@ function buildCost(b) {
   return { alloy: b.cost, ...b.parts };
 }
 
-function upgradeCost(b, level) {
+export function upgradeCost(b, level) {
   return { alloy: Math.ceil(b.cost * level / 2) };
 }
 
@@ -374,17 +374,26 @@ export function recycle(c, tile, state) {
 }
 
 // Sector boundaries are storage details, not barriers to a road or pipeline.
-function nearby(c, tile, ...kinds) {
+export function neighbors(tile) {
   const [x, y] = coordinates(tile);
-  let bonus = 0;
-  function add(i) {
-    if (kinds.includes(c.sites[i])) bonus += c.levels?.[i] ?? 1;
-  }
-  add(tileIndex(x - 1, y));
-  add(tileIndex(x + 1, y));
-  add(tileIndex(x, y - 1));
-  add(tileIndex(x, y + 1));
-  return bonus;
+  return [tileIndex(x - 1, y), tileIndex(x, y - 1), tileIndex(x + 1, y), tileIndex(x, y + 1)]
+    .filter(i => i >= 0);
+}
+
+function nearby(c, tile, ...kinds) {
+  return neighbors(tile).reduce((n, i) => n + (kinds.includes(c.sites[i]) ? c.levels?.[i] ?? 1 : 0), 0);
+}
+
+export function waterSites(c) {
+  return c.sites.flatMap((kind, tile) => buildings[kind]?.makes === 'water' ? [tile] : []);
+}
+
+export function pipeSites(c, w, source) {
+  return neighbors(source).filter(i => !c.sites[i] && '.gd'.includes(w.land[i]));
+}
+
+export function waterOutput(c, w, tile) {
+  return (output(w, c.sites[tile], tile) + nearby(c, tile, 'pipeline')) * (c.levels[tile] ?? 1);
 }
 
 function yieldBonus(c, kind, tile, state) {

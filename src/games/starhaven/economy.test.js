@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { act, forecast, newGame, objective, restore, serialize, siteError, worlds } from './colony.js';
 import { foundation } from './phases.js';
+import { session } from './session.js';
+import { panelFor } from './panels.js';
+import { pipeSites } from './industry.js';
 
 // Use ordinary ground, no research or fertility bonuses, and no imports.
 function settlement(index, people, mode = 'campaign') {
@@ -108,4 +111,36 @@ test('Survival remains tighter, but the first eight settlers are sustainable eve
     assert.deepEqual(f.demand, { water: 2, food: 2, oxygen: 1 });
     assert.ok(f.water >= 0 && f.food >= 0 && f.oxygen >= 0, w.name);
   }
+});
+
+test('water controls solve the 19-person Cinder deficit without purchases or a disconnected pipe', () => {
+  const { s, c } = settlement(1, 19);
+  c.sites[c.sites.indexOf('reclaimer')] = null;
+  c.sites[17] = 'reclaimer';
+  c.water = 35;
+  s.credits = 0;
+  const game = session({ load: key => key === 'colony' ? serialize(s) : {}, save() {}, notify() {}, exit() {} });
+  game.select({ type: 'resume' });
+  const local = game.state.colonies[1], w = game.state.worlds[1];
+  const water = () => forecast(local, w, game.state).water;
+  const resources = panelFor(game.state, { id: 'catalog', group: 'Resources' });
+  assert.ok(!resources.rows.some(r => r.action.kind === 'pump'));
+  assert.equal(water(), -1);
+  game.select({ type: 'water' });
+  assert.equal(game.ui.water, 17);
+  game.select({ type: 'plan', kind: 'pipeline' });
+  const spots = pipeSites(local, w, 17);
+  assert.ok(spots.includes(game.ui.tile));
+  const alloy = local.alloy;
+  game.select({ type: 'site', tile: 25 });
+  assert.match(game.ui.error, /blue tile/);
+  assert.equal(local.alloy, alloy);
+  game.input('right');
+  assert.ok(spots.includes(game.ui.tile));
+  game.input('a');
+  assert.equal(local.alloy, alloy - 2);
+  assert.equal(water(), 0);
+  game.select({ type: 'upgrade', tile: 17 });
+  assert.equal(water(), 3);
+  assert.equal(game.state.credits, 0);
 });

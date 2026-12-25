@@ -17,7 +17,9 @@ const groups = [...new Set(Object.values(buildings).map(b => b.group))];
 function catalog(state, page) {
   const c = state.colonies[state.active];
   const world = worldAt(state);
-  const list = Object.entries(buildings).filter(([k, b]) => b.cost && allowed(c, world, k, b));
+  const list = Object.entries(buildings).filter(([k, b]) => b.cost && allowed(c, world, k, b) &&
+    (state.mode === 'creative' || !b.site || world.land.includes(b.site)) &&
+    (k !== 'pump' || world.ice) && !(k === 'reclaimer' && c.sites.includes(k)));
   if (!page.group) {
     return panel('Construction', `${list.length} blueprints available · Choose a category, then a building`, groups.filter(g =>
       list.some(([, b]) => b.group === g)).map(group => {
@@ -43,7 +45,7 @@ function sitePanel(state, tile) {
     if (!(c.phase < 4)) rows.push(row(`Upgrade ${b.name}`, `${upgradeInfo(c, tile, state)} · Output and power scale with level`,
       (c.levels[tile] ?? 1) < 3 ? { type: 'upgrade', tile } : null));
     if (kind === 'port') rows.push(row('Fleet', 'Design and dispatch ships', open('fleet')));
-    if (kind === 'lab') rows.push(row('Research', 'Spend your science points', open('research')));
+    if (kind === 'lab') rows.unshift(row('Research', `${state.science} science · Preview upgrades for every world`, open('research')));
     if (kind === 'ring' || kind === 'elevator') {
       rows.push(row(`${c.orbital.toLocaleString()} in orbit`, 'Pair ring + elevator. Each 50k residents use 1 food, water and oxygen per sol.'));
     }
@@ -86,10 +88,10 @@ export function panelFor(state, page, ui = {}) {
   const w = worldAt(state), c = state.colonies[state.active];
   const early = c.phase < 4, growing = c.phase < 5;
   switch (page.id) {
-    case 'welcome':
-      return panel('First landing', 'Your original colony is safe. Switch between both saves in Command → Game modes.', [
-        row('Start a new expedition', 'Explore an uninhabited planet and prepare it for the first crew.', { type: 'mode', mode: 'campaign' }),
-        row('Continue my original colony', `Resume ${w.name} on sol ${state.sol}.`, { type: 'mode', mode: 'legacy' }),
+    case 'saves':
+      return panel('Saved campaigns', 'Choose a campaign to continue.', [
+        ...ui.saves.map(({ number, world, sol }) => row(`Campaign ${number}`, `${world}  ·  Sol ${sol}`, { type: 'loadCampaign', number })),
+        ...(ui.legacy ? [row('Original campaign', 'Your colony from before the first landing update.', { type: 'mode', mode: 'legacy' })] : []),
       ]);
     case 'journey': {
       const guide = ['Launch a probe and travel to the signal.', 'Scan the planet and select a landing zone.',
@@ -101,7 +103,7 @@ export function panelFor(state, page, ui = {}) {
         stages.slice(1).map((name, i) => row(`${i + 1}. ${name}  ·  ${i + 1 < c.phase ? 'Done' : i + 1 === c.phase ? 'Now' : 'Next'}`, guide[i])));
     }
     case 'command':
-      return panel('Command', `${capital(state.mode)}  /  ${w.name}  /  Sol ${state.sol}  ·  Time paused`, [
+      return panel('Colony tools', `${w.name}  ·  Sol ${state.sol}`, [
         c.phase < 3 ? row('Colonization', stages[c.phase], open('journey')) : row('Construction', 'Available building categories', open('catalog')),
         !growing && row('Research', `${state.science} science · Five branches`, open('research')),
         !early && row('People', `${c.people} settlers${c.request ? ' · New request' : ''}`, open('people')),
@@ -110,7 +112,7 @@ export function panelFor(state, page, ui = {}) {
         !early && row('Field journal', 'Pets, ruins & alien life', open('journal')),
         !early && (state.mode === 'campaign' ? row('Campaign goal', 'Three worlds · Missions & rewards', open('goal'))
           : row('Missions', capital(state.mode), open('missions'))),
-        row('Game modes', 'Independent saves', open('modes')),
+        c.phase && !early && row('Colony phases', stages[c.phase], open('journey')),
         early && state.mode === 'campaign' && row('Campaign goal', 'Three worlds · Missions & rewards', open('goal')),
         (!early || state.active > 0) && row('Reports', 'Growth, warnings & arrivals', open('reports')),
         row(c.phase ? 'Guide & help' : 'How to play', 'Controls and strategy', open('help')),

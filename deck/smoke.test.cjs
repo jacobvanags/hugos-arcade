@@ -88,6 +88,7 @@ test('offline app: controller navigation, all games, save across restarts and qu
     await page.locator('canvas[aria-label^="Starhaven"]').waitFor();
   }
   await enterStarhaven();
+  await tap(0); // New campaign
   for (let i = 0; i < 5; i++) await tap(0); // launch, fly twice, scan, land
   for (let i = 0; i < 5; i++) {
     await tap(0); // select the next required system
@@ -95,17 +96,17 @@ test('offline app: controller navigation, all games, save across restarts and qu
   }
   await tap(0); // stock supplies
   await tap(0); // invite the pioneers
-  await tap(9); // Start: Command
-  await tap(13);
+  await tap(9); // Start: Main menu
+  await tap(12);
+  await tap(12);
   await tap(0); // Game modes
   await tap(12); // wrap to Creative
   await tap(0);
   await tap(3);
   assert.equal((await readProgress()).starhaven['colony-creative'].sol, 2);
-  await tap(9); // Creative has the full Command menu
+  await tap(9);
   await tap(12);
   await tap(12);
-  await tap(15);
   await tap(0);
   await tap(0); // resume campaign
   assert.equal((await readProgress()).starhaven.settings.mode, 'campaign');
@@ -130,6 +131,7 @@ test('offline app: controller navigation, all games, save across restarts and qu
     (await net.fetch('arcade://local/')).headers.get('X-Arcade-Revision')), sha256);
   assert.equal((await readProgress())['cheese-run'].progress.difficulty, 'medium');
   await enterStarhaven();
+  await tap(0); // Continue
   await tap(0); // resume shuttle flight after the offline restart
   await tap(3);
   await tap(0); // the guide suggests a garden instead of the full menu's mine
@@ -138,6 +140,18 @@ test('offline app: controller navigation, all games, save across restarts and qu
   await tap(12); // wrap to full controls
   await tap(0);
   assert.equal((await readProgress()).starhaven['guide-campaign'].enabled, false);
+  await tap(9);
+  await tap(13);
+  await tap(0); // New campaign, without replacing the first
+  await tap(0); // launch probe
+  assert.equal((await readProgress()).starhaven['colony-campaign-2'].colonies[0].eta, 3);
+  await tap(9);
+  await tap(13);
+  await tap(13);
+  await tap(0); // Saved campaigns
+  await tap(13);
+  await tap(0); // first campaign
+  assert.equal((await readProgress()).starhaven.settings.campaign, 1);
   await tap(1);
   await page.locator('.tower-defense:focus').waitFor();
   const resumed = (await readProgress()).starhaven.colony;

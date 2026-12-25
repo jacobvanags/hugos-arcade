@@ -4,6 +4,9 @@ import { basics, capital as title, signed, open, panelFor } from './panels.js';
 import { foundation, landingSites, lifeSupport, stages } from './phases.js';
 import { guiding } from './guide.js';
 import { drawGoal, drawGuide } from './guideView.js';
+import { titleScreen, overview, waterMap, waterPanel } from './dashboard.js';
+import { discovery, scienceStatus } from './discovery.js';
+import { researchTree, scienceIcon } from './researchView.js';
 
 const light = '#f1f7ff', soft = '#b5c6e4', mint = '#71f5d3', gold = '#ffda82', red = '#ff968c';
 const navy = '#101d39', line = '#304565', orange = '#ff935a';
@@ -27,7 +30,13 @@ function details(kind, w, state, tile) {
 function icon(c, kind, x, y) {
   c.save();
   c.translate(x, y);
-  if (kind === 'credits') {
+  if (kind === 'science') {
+    scienceIcon(c, 0, 0);
+  } else if (kind === 'ship') {
+    rocket(c, 0, 0, .55, 0);
+  } else if (kind === 'planet') {
+    planet(c, 0, 0, 14, 0);
+  } else if (kind === 'credits') {
     oval(c, 0, 0, 13, 13, '#dc8d32');
     oval(c, 0, -2, 12, 12, gold);
     oval(c, 0, -2, 8, 8, '#f0a342');
@@ -69,7 +78,7 @@ function icon(c, kind, x, y) {
 export function controls(state) {
   return { tab: 0, row: 0, map: false, tile: state.colonies[state.active].base ?? 24, kind: null, cargo: 'water', error: '',
     pointer: null, touch: false, pad: false, targets: [], menu: [], stack: [], cam: { ...camera(), zoom: 3 },
-    speed: 0, progress: 0, sector: Math.floor(state.active / 3), market: 0, note: '' };
+    speed: 0, progress: 0, sector: Math.floor(state.active / 3), market: 0, note: '', buildList: false, water: null, tip: null };
 }
 
 export function draw(c, state, ui, t) {
@@ -83,7 +92,16 @@ export function draw(c, state, ui, t) {
   const sites = phase === 2 && scanned ? landingSites(w) : [];
   const targets = [], menu = [];
   const page = ui.stack.at(-1);
-  const modal = state.event ? { id: 'event', offset: 0 } : page;
+  const modal = page ?? (state.event ? { id: 'event', offset: 0 } : null);
+  const water = ui.water !== null;
+  const overviewOpen = !early && !water && !ui.buildList && ui.tab === 0;
+  const science = scienceStatus(state, stats);
+  const canResearch = !(phase < 5) && state.mode !== 'creative';
+  const guided = guiding(state, ui);
+  const remoteWarning = stats.some((other, i) => i !== index && (other?.problem || [1, 4].includes(other?.risk?.sols)) &&
+    state.news.includes(worlds[i].name));
+  const tip = overviewOpen && !modal && !ui.map && !ui.error && !remoteWarning ? discovery(state, w, f, science, guided) : null;
+  if (tip && (ui.tip?.key !== tip.key || ui.tip.title !== tip.title)) ui.tip = { key: tip.key, title: tip.title, sol: state.sol };
   function text(value, x, y, size = 16, color = light, max = 720, align = 'left', display = false) {
     c.font = display ? `${size}px Bungee, sans-serif` : `650 ${size}px "Inter Variable", sans-serif`;
     c.textBaseline = 'middle';
@@ -104,6 +122,12 @@ export function draw(c, state, ui, t) {
 
   function overlay() {
     targets.length = menu.length = 0;
+    if (modal.id === 'research') {
+      ui.columns = 5;
+      ui.pages = 1;
+      researchTree(c, state, ui, t, science, { text, button });
+      return;
+    }
     if (modal.id === 'goal') {
       ui.columns = ui.pages = 1;
       sky(c, 0, t, false);
@@ -128,9 +152,9 @@ export function draw(c, state, ui, t) {
     rect(c, 139, 52, 874, 616, 22, navy, line);
     text(data.title, 170, 98, 29, light, 625, 'left', true);
     text(data.subtitle, 170, 133, 17, mint, 801);
-    if (!state.event) {
+    if (modal.id !== 'event') {
       button(804, 73, 105, 43, { type: 'back' }, '‹  Back');
-      button(920, 73, 61, 43, { type: 'close' }, '×');
+      if (ui.stack[0]?.id !== 'start') button(920, 73, 61, 43, { type: 'close' }, '×');
     } else button(855, 73, 126, 43, { type: 'exit' }, '‹  Arcade');
     entries.forEach((entry, i) => {
       const x = 169 + (i % cols) * 414, y = 161 + Math.floor(i / cols) * 80;
@@ -236,7 +260,24 @@ export function draw(c, state, ui, t) {
     }
   }
 
-  const guided = guiding(state, ui);
+  if (ui.stack[0]?.id === 'start') {
+    ui.columns = ui.pages = 1;
+    if (modal.id === 'start') titleScreen(c, state, ui, t, modal, { text, button });
+    else {
+      sky(c, index, t);
+      overlay();
+    }
+    ui.targets = targets;
+    ui.menu = menu;
+    return;
+  }
+  function showTip() {
+    icon(c, tip.icon, 39, 634);
+    text(tip.title, 70, 619, 20, light, 424);
+    text(tip.detail, 70, 648, 16, soft, 438);
+    button(525, 607, 162, 54, { type: 'tip', key: tip.key, action: tip.action }, tip.label, true, true);
+    button(696, 607, 81, 54, { type: 'tip', key: tip.key }, 'Skip', true);
+  }
   const intro = guided && state.mode === 'campaign' && phase === 1 && !eta;
   sky(c, index, t, !intro);
   const hovered = ui.pointer && !modal ? tileAt(ui.pointer.x, ui.pointer.y, ui.cam) : -1;
@@ -246,7 +287,9 @@ export function draw(c, state, ui, t) {
   else if (ui.tab !== 1 && phase === 2 && !scanned) planet(c, 391, 384, 148, index, true);
   else if (ui.tab !== 1) {
     const current = sites.find(site => site.tile === tile)?.tile ?? sites[ui.row]?.tile ?? tile;
-    landscape(c, index, colony, t, current, ui.kind ? i => !siteError(colony, w, ui.kind, i, state) : null, ui.cam, w, guided);
+    const valid = ui.kind && ui.kind !== 'pipeline' ? i => !siteError(colony, w, ui.kind, i, state) : null;
+    landscape(c, index, colony, t, current, valid, ui.cam, w, guided);
+    if (water) waterMap(c, ui, colony, w, t, text);
     sites.forEach((site, i) => {
       const [x, y] = position(site.tile, ui.cam);
       oval(c, x, y, 17, 17, site.tile === current ? gold : mint);
@@ -254,7 +297,7 @@ export function draw(c, state, ui, t) {
     });
   }
   if (guided) {
-    drawGuide(c, state, ui, t, { w, f, button, text, icon, details, sites, tile });
+    drawGuide(c, state, ui, t, { w, f, button, text, icon, details, sites, tile, science, canResearch, tip, showTip });
     if (modal) overlay();
     if (ui.row >= menu.length) ui.row = 0;
     ui.targets = targets;
@@ -263,48 +306,56 @@ export function draw(c, state, ui, t) {
   }
   rect(c, 0, 0, 1152, 76, 0, '#0e1931');
   rect(c, 0, 75, 1152, 1, 0, line);
-  button(16, 15, 104, 45, { type: 'exit' }, '‹  Arcade');
+  button(16, 15, 104, 45, { type: 'main' }, ui.pad ? 'Start  Menu' : 'Menu');
   const income = stats.reduce((total, s) => total + (s?.income ?? 0), 0);
   const resources = [
     ['credits', state.credits, income], ...goods.slice(0, 3).map(g => [g, colony[g], f[g]]),
+    ...(canResearch ? [['science', state.science, science.rate]] : []),
     ['power', signed(f.power)], ['settlers', `${colony.people}/${f.beds}`], ['morale', colony.people ? `${f.morale}%` : '—'],
   ];
   resources.forEach(([key, value, change], i) => {
-    const x = 148 + 144 * i;
+    const width = 1010 / resources.length, x = 148 + width * i;
+    const ready = key === 'science' && science.ready.length > 0;
+    if ((key === 'water' && !early) || key === 'science') {
+      targets.push({ x: x - 18, y: 4, width: width - 2, height: 66, action: key === 'science' ? open('research') : { type: 'water' } });
+      if (ready || (water && key === 'water') || contains(targets.at(-1), ui.pointer)) {
+        rect(c, x - 18, 6, width - 2, 63, 10, ready ? '#392f55' : '#174064', ready ? '#bfa1ff' : null);
+      }
+    }
     icon(c, key, x, 38);
-    text(key === 'power' ? 'Free power' : title(key), x + 23, 23, 15, soft);
+    text(key === 'power' ? 'Free power' : ready ? 'Science ›' : title(key), x + 23, 23, 15, ready ? gold : soft);
     const unlimited = state.mode === 'creative' && change !== undefined;
-    text(unlimited ? '∞' : value, x + 23, 50, 23, (key === 'power' && f.power < 0) || (key === 'morale' && f.problem) ? red : light, 62);
-    if (change !== undefined && !unlimited) text(signed(change), x + 119, 50, 16, change < 0 ? red : change ? mint : soft, 34, 'right');
+    text(unlimited ? '∞' : value, x + 23, 50, 23, (key === 'power' && f.power < 0) || (key === 'morale' && f.problem) ? red : light, change === undefined ? 73 : width - 78);
+    if (change !== undefined && !unlimited) text(signed(change), x + width - 24, 50, 16, change < 0 ? red : change ? mint : soft, 30, 'right');
   });
 
   text(phase === 1 ? 'Starhaven' : w.name, 25, 116, 36, light, 224, 'left', true);
-  text(`${phase ? `${phase}/6  ·  ${stages[phase].toUpperCase()}` : w.type.toUpperCase()}  /  ${title(state.mode)}`, 26, 148, 15, mint, 300);
-  text(objective(state), 25, 179, 19, gold, 520);
-  button(273, 93, 130, 42, open(phase && phase < 6 ? 'journey' : 'missions'), phase && phase < 6 ? 'Phases' : 'Missions');
-  button(414, 93, 145, 42, open('command'), ui.pad ? 'Start · Menu' : 'Command', false, true);
-  if (phase) button(568, 93, 97, 42, { type: 'guide', enabled: true }, 'Guide');
-  if (state.mode === 'campaign') button(674, 93, 102, 42, open('goal'), 'Goal');
+  text(water ? 'Water supply' : objective(state), 25, 163, 19, water ? mint : gold, 550);
+  if (!water) {
+    if (phase) button(280, 93, 105, 42, { type: 'guide', enabled: true }, 'Guide');
+    button(394, 93, 110, 42, open(state.mode === 'campaign' ? 'goal' : 'missions'), 'Goal');
+  }
   const m = !early && meteor(state);
-  if (m && ui.tab !== 1) {
+  if (m && ui.tab !== 1 && !water) {
     button(22, 204, 224, 48, { type: 'catch' }, '', false, true);
     shape(c, orange, 38, 234, 75, 210, 53, 237);
     oval(c, 45, 232, 9, 9, gold);
     text(`+8 ${m.good} · 2 credits`, 68, 228, 16, light, 168);
   }
-  if (ui.tab !== 1 && !(phase < 3)) {
+  if (ui.tab !== 1 && !(phase < 3) && !water) {
     button(22, 540, 50, 44, { type: 'zoom', step: -1 }, '−');
     button(78, 540, 50, 44, { type: 'zoom', step: 1 }, '+');
     button(133, 540, 78, 44, { type: 'center' }, 'Home');
-    if (!early) button(639, 540, 139, 44, open('people'), `${colony.people} people${colony.request ? '  •' : ''}`);
   } else if (ui.tab === 1) routes();
 
   rect(c, 795, 89, 342, 616, 18, navy, line);
   tabs.forEach((label, tab) => {
     if ((tab === 1 && phase < 5 && !index) || (tab === 2 && early)) return;
-    button(807 + tab * 108, 102, 101, 42, { type: 'tab', tab }, !tab && phase < 3 ? 'Probe' : label, false, ui.tab === tab);
+    button(807 + tab * 108, 102, 101, 42, { type: 'tab', tab }, tab ? label : phase < 3 ? 'Probe' : early ? 'Build' : 'Colony', false, ui.tab === tab);
   });
-  if (ui.tab === 0 && phase < 3) expedition();
+  if (water) waterPanel(c, state, ui, colony, w, f, t, { button, text });
+  else if (overviewOpen) overview(c, f, { button, text, icon });
+  else if (ui.tab === 0 && phase < 3) expedition();
   else if (ui.tab === 0) {
     const water = w.ice ? 'pump' : colony.sites.includes('reclaimer') ? 'pipeline' : 'reclaimer';
     const power = w.sun < 3 && w.land.includes('r') ? 'wind' : 'solar';
@@ -388,12 +439,34 @@ export function draw(c, state, ui, t) {
     text(`${ui.market + 1} / ${Math.ceil(goods.length / 3)}`, 966, 587, 17, mint, 102, 'center');
     button(1029, 567, 96, 40, { type: 'market', step: 1 }, 'Next  ›', true);
   }
+  if (tip) showTip();
   if (!modal && ui.row >= menu.length) ui.row = 0;
-  text(`SOL ${state.sol}`, 810, 626, 19, light, 120, 'left', true);
-  text(!ui.speed || modal || ui.map || waiting ? 'Paused' : `Running · ${ui.speed}×`, 1122, 626, 15, mint, 175, 'right');
-  if (waiting) text('Awaiting your orders', 966, 670, 18, soft, 310, 'center');
-  else button(807, 647, 318, 46, { type: 'next' }, ui.pad ? 'Y   End sol   ›' : 'End sol   ›', false, false, true);
-  if (ui.progress) rect(c, 812, 696, 308 * ui.progress, 3, 1, mint);
+  if (!water) {
+    text(`SOL ${state.sol}`, 810, 626, 19, light, 120, 'left', true);
+    text(!ui.speed || modal || ui.map || waiting ? 'Paused' : `Running · ${ui.speed}×`, 1122, 626, 15, mint, 175, 'right');
+    if (waiting) text('Awaiting your orders', 966, 670, 18, soft, 310, 'center');
+    else button(807, 647, 318, 46, { type: 'next' }, ui.pad ? 'Y   End sol   ›' : 'End sol   ›', false, false, !overviewOpen);
+    if (ui.progress) rect(c, 812, 696, 308 * ui.progress, 3, 1, mint);
+  }
+
+  if (water || (overviewOpen && !ui.map)) {
+    let message = state.news;
+    if (water) {
+      message = ui.water < 0 ? 'Select a water source to place it.' : 'Blue lines show where pipes connect.';
+      if (ui.kind) message = 'Select a highlighted site on the map.';
+      if (ui.kind === 'pipeline') message = ui.pad ? 'D-pad: choose a pipe location    A: build    B: cancel' : 'Tap a + to build, or use the selected gold tile.';
+    }
+    if (!tip) text(ui.error || message, 25, 629, 18, ui.error ? red : light, 742);
+    if (!water) speeds.forEach((speed, i) => button(25 + i * 62, 667, 56, 40, { type: 'speed', speed },
+      speed ? `${speed}×` : 'Ⅱ', false, ui.speed === speed));
+    const shortcut = canResearch ? (ui.pad ? 'R3   Research' : 'R   Research') : '';
+    text(water ? `In storage: ${colony.water} water   ·   Crew uses ${f.demand.water} per sol` : ui.pad ? `X   Inspect map      Y   End sol      ${shortcut}` : shortcut || 'Select a building to manage it',
+      water ? 25 : 350, 687, 16, soft);
+    if (modal) overlay();
+    ui.targets = targets;
+    ui.menu = menu;
+    return;
+  }
 
   rect(c, 16, 600, 764, 105, 16, navy, line);
   let message = state.news, info = f.status;
@@ -425,7 +498,7 @@ export function draw(c, state, ui, t) {
   if (!waiting) speeds.forEach((speed, i) => button(29 + i * 62, 662, 56, 35, { type: 'speed', speed },
     speed ? `${speed}×` : 'Ⅱ', false, ui.speed === speed));
   else text(`Phase ${phase} of 6 · ${stages[phase]}`, 34, 680, 17, mint);
-  let hint = 'M Command   X Map   T Speed   Y End sol   Esc Back';
+  let hint = 'M Menu   X Map   T Speed   Y End sol   Esc Back';
   if (ui.pad) hint = 'A Select   B Back   X Map   View Speed   LT/RT Zoom';
   else if (ui.touch || ui.pointer) hint = ui.tab === 1 ? 'Fleet: design ships, survey worlds and set routes' : 'Drag to pan  ·  Tap a site to inspect or upgrade';
   if (phase < 3) hint = ui.pad ? 'A  Confirm    B  Back    Start  Command' : 'Choose an action on the right or press Enter';

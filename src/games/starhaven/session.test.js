@@ -55,7 +55,8 @@ test('original saves keep their buildings, signals and landers; modes and profil
     flights: [{ from: 0, to: 1, good: null, arrival: 12 }],
   });
   const game = play(player);
-  assert.equal(game.ui.stack[0].id, 'welcome');
+  assert.equal(game.ui.stack[0].id, 'start');
+  assert.ok(game.ui.stack[0].resume);
   game.select({ type: 'mode', mode: 'legacy' });
   assert.equal(game.state.colonies[0].sites.length, 441);
   assert.equal(game.state.colonies[0].sites[9], 'mine');
@@ -90,6 +91,7 @@ test('original saves keep their buildings, signals and landers; modes and profil
 
 test('the clock respects pause, speed, building, menu and emergency choices', () => {
   const game = play();
+  game.select({ type: 'newCampaign' });
   const { input, tick, select } = game;
   tick(8000);
   assert.equal(game.state.sol, 1);
@@ -103,6 +105,7 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   input('start');
   tick(8000);
   input('b');
+  select({ type: 'speed', speed: 10 });
   select({ type: 'plan', kind: 'mine' });
   const vein = game.ui.tile;
   assert.equal(worldAt(game.state).land[vein], 'o');
@@ -123,9 +126,50 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   assert.equal(game.ui.speed, 0);
 });
 
+test('multiple starts preserve the entire original campaign, event and guide preference across restarts', () => {
+  const first = newGame();
+  establish(first);
+  first.sol = 29;
+  order(first, 'next');
+  assert.ok(first.event);
+  const slots = { colony: serialize(first), 'guide-campaign': { enabled: false } };
+  const player = {
+    loadGameProgress: (_, key) => slots[key] ?? {},
+    saveGameProgress: (_, key, data) => { slots[key] = { ...slots[key], ...data }; },
+  };
+  const game = play(player);
+  game.select({ type: 'newCampaign' });
+  assert.equal(game.ui.stack.length, 0);
+  assert.ok(guiding(game.state, game.ui));
+  game.select({ type: 'depart' });
+  game.input('y');
+  const resumed = play(player);
+  assert.equal(resumed.state.sol, 2);
+  assert.deepEqual(resumed.ui.saves.map(s => s.number), [2, 1]);
+  resumed.select({ type: 'loadCampaign', number: 1 });
+  assert.equal(resumed.ui.guide, false);
+  assert.deepEqual(serialize(resumed.state), serialize(first));
+  assert.deepEqual(slots.colony, serialize(first));
+  assert.ok(play(player).state.event);
+});
+
+test('failed save creation never opens a replacement over an existing campaign', () => {
+  const original = newGame();
+  establish(original);
+  const game = play({
+    loadGameProgress: (_, key) => key === 'colony' ? serialize(original) : {},
+    saveGameProgress: () => false,
+  });
+  game.select({ type: 'newCampaign' });
+  assert.match(game.ui.error, /Could not create/);
+  assert.deepEqual(serialize(game.state), serialize(original));
+});
+
 test('guide teaches the real campaign on every landing path and hands off with an affordable probe', () => {
   for (const site of landingSites(newGame().worlds[0])) {
-    const game = play(), { state: s, ui } = game;
+    const game = play();
+    game.select({ type: 'newCampaign' });
+    const { state: s, ui } = game;
     const c = s.colonies[0], w = worldAt(s);
     assert.ok(guiding(s, ui));
     for (let i = 0; i < 65 && guiding(s, ui); i++) {
@@ -153,6 +197,7 @@ test('guide resumes from actual buildings and remembers opting out without chang
     saveGameProgress: (_, key, data) => { slots[key] = { ...slots[key], ...data }; },
   };
   let game = play(player);
+  game.select({ type: 'newCampaign' });
   for (const type of ['depart', 'next', 'next', 'survey', 'land']) game.select({ type, tile: 24 });
   game.select({ type: 'plan', kind: 'solar' });
   game.input('b');
@@ -160,9 +205,11 @@ test('guide resumes from actual buildings and remembers opting out without chang
   game.select({ type: 'build', kind: 'pump', tile: 4 });
   game.select({ type: 'guide', enabled: false });
   game = play(player);
+  game.select({ type: 'resume' });
   assert.equal(guiding(game.state, game.ui), false);
   game.select(panelFor(game.state, { id: 'help' }, game.ui).rows[0].action);
   game = play(player);
+  game.select({ type: 'resume' });
   const s = game.state, c = s.colonies[0], w = worldAt(s);
   assert.equal(guiding(s, game.ui), true);
   assert.equal(lesson(s, c, w, forecast(c, w, s)).kind, 'solar');
@@ -175,7 +222,9 @@ test('guide resumes from actual buildings and remembers opting out without chang
 });
 
 test('the first three-world win pauses the clock and opens the campaign goal once', () => {
-  const game = play(), s = game.state;
+  const game = play();
+  game.select({ type: 'newCampaign' });
+  const s = game.state;
   establish(s);
   const c = s.colonies[0];
   Object.assign(c, { people: 12, phase: 6 });

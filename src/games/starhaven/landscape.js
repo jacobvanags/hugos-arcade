@@ -211,6 +211,27 @@ export function building(c, key, t) {
     rect(c, 2, -47, 27, 7, 2, white);
     rect(c, 12, -35 + Math.sin(t * 5) * 6, 7, 22, 1, ink);
     rect(c, 10, -26 + Math.sin(t * 5) * 6, 11, 6, 2, gold);
+  } else if (key === 'pipeline') {
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const [width, color] of [[20, ink], [16, '#61b3df'], [7, '#bcffff']]) {
+      c.beginPath();
+      c.moveTo(-21, -1);
+      c.lineTo(-21, -19);
+      c.lineTo(19, -19);
+      c.lineTo(19, -1);
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke();
+    }
+    for (const x of [-13, 7]) rect(c, x, -30, 7, 22, 2, '#276398', ink);
+    c.restore();
+  } else if (key === 'reclaimer') {
+    pod(c, 0, 0, 24, 35, '#2a9ce2');
+    shape(c, '#70edff', 0, -34, -9, -20, 9, -20);
+    oval(c, 0, -20, 9, 9, '#70edff');
+    oval(c, -3, -21, 2, 4, white);
   } else if (kind === 'pump') {
     for (const x of [-14, 12]) {
       pod(c, x, 0, 13, x < 0 ? 37 : 26, '#58dfff');
@@ -233,7 +254,7 @@ export function building(c, key, t) {
       oval(c, -12, -28, 8, 3, '#efffff', -.5);
     }
   }
-  if (badges[key]) {
+  if (badges[key] && key !== 'pipeline') {
     c.save();
     rect(c, -13, -6, 26, 16, 4, ink);
     c.font = 'bold 13px sans-serif';

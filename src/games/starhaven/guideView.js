@@ -56,7 +56,7 @@ export function drawGoal(c, s, stats, t, text, icon) {
 }
 
 export function drawGuide(c, s, ui, t, elements) {
-  const { w, f, button, text, icon, details, sites, tile } = elements;
+  const { w, f, button, text, icon, details, sites, tile, science, canResearch, tip, showTip } = elements;
   const base = s.colonies[s.active], { phase } = base;
   const step = lesson(s, base, w, f);
   const kind = ui.kind || step.kind, b = buildings[kind];
@@ -89,24 +89,28 @@ export function drawGuide(c, s, ui, t, elements) {
     }
   }
 
-  button(20, 20, 109, 46, { type: 'exit' }, '‹  Arcade');
+  button(20, 20, 109, 46, { type: 'main' }, ui.pad ? 'Start  Menu' : 'Menu');
   text(phase === 1 ? 'Starhaven' : w.name, 151, 44, 29, white, 228, 'left', true);
   const intro = s.mode === 'campaign' && phase === 1 && !base.eta;
   if (!intro && s.mode === 'campaign') button(385, 20, 132, 46, { type: 'open', page: { id: 'goal' } }, 'Goal');
   text(ui.speed && !ui.map && !ui.stack.length ? `Sol ${s.sol}  ${ui.speed}×` : `Sol ${s.sol}`, 610, 44, 19, mint, 88, 'right');
-  button(630, 20, 142, 46, { type: 'open', page: { id: 'command' } }, ui.pad ? 'Start   Menu' : 'Command');
+  button(630, 20, 142, 46, { type: 'open', page: { id: 'command' } }, 'Colony tools');
   if (phase >= 3) {
     const resources = [
       ['alloy', 'Alloy', base.alloy], ['power', 'Power', f.power],
       ['water', 'Water', base.water], ['food', 'Food', base.food], ['oxygen', 'Air', base.oxygen],
       ...(phase >= 4 ? [['settlers', 'Settlers', `${base.people}/${f.beds}`], ['morale', 'Morale', `${f.morale}%`]] : []),
+      ...(canResearch ? [['science', 'Science', `${s.science} +${science.rate}`]] : []),
     ];
     rect(c, 0, 88, 790, 76, 0, '#0b172de8');
     resources.forEach(([key, label, value], i) => {
-      const x = 25 + i * 770 / resources.length;
+      const width = 774 / resources.length, x = 24 + i * width;
+      const ready = key === 'science' && science.ready.length;
+      if (key === 'water' && phase >= 4) button(x - 17, 93, width - 2, 65, { type: 'water' }, '', false, f.water < 0);
+      if (key === 'science') button(x - 17, 93, width - 2, 65, { type: 'open', page: { id: 'research' } }, '', false, ready);
       icon(c, key, x, 126);
-      text(label, x + 22, 113, 15, soft);
-      text(value, x + 22, 140, 22, f.risk?.good === key || value < 0 ? red : white, 72);
+      text(label, x + 19, 113, 15, ready ? gold : soft, width - 40);
+      text(value, x + 19, 140, 21, f.risk?.good === key || value < 0 ? red : white, width - 40);
     });
     if (phase === 3) {
       const list = foundation(w);
@@ -120,8 +124,9 @@ export function drawGuide(c, s, ui, t, elements) {
         text(['Power', 'Water', 'Air', 'Food', 'Beds'][i], x, 693, 16, done ? mint : key === kind ? gold : soft, 90, 'center');
       });
     } else {
-      hint(s.news, 631);
-      hint(`Each sol:  ${f.water >= 0 ? '+' : ''}${f.water} water     ${f.food >= 0 ? '+' : ''}${f.food} food     ${f.oxygen >= 0 ? '+' : ''}${f.oxygen} air`, 669);
+      if (!tip) hint(s.news, 631);
+      const shortcut = canResearch ? `      ${ui.pad ? 'R3' : 'R'}  Research` : '';
+      hint(`Each sol:  ${f.water >= 0 ? '+' : ''}${f.water} water     ${f.food >= 0 ? '+' : ''}${f.food} food     ${f.oxygen >= 0 ? '+' : ''}${f.oxygen} air${shortcut}`, 685);
     }
   }
   if (!intro && phase < 3) hint(picking ? 'The numbers mark safe landing sites.' : s.news, 646);
@@ -167,6 +172,7 @@ export function drawGuide(c, s, ui, t, elements) {
     if (ui.map) button(818, 590, 306, 48, { type: 'cancel' }, ui.pad ? 'B   Cancel' : 'Cancel');
     else if (phase >= 3) button(818, 590, 306, 48, { type: 'open', page: { id: 'catalog' } }, 'All buildings', true);
   }
+  if (tip) showTip();
   if (!ui.map) button(818, 651, 306, 47, { type: 'guide', enabled: false }, 'Use full controls', true);
   if (ui.error) {
     rect(c, 20, 596, 750, 51, 12, '#261c39');
