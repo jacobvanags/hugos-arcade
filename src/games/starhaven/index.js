@@ -1,5 +1,5 @@
 export const manifest = {
-  id: 'starhaven', title: 'Starhaven', version: '0.2.0', comingSoon: false,
+  id: 'starhaven', title: 'Starhaven', version: '0.3.0', comingSoon: false,
   description: 'Build a home among the stars. Grow settlements, mine meteors and trade between worlds.',
   genre: ['strategy', 'simulation'],
 };

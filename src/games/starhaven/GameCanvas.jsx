@@ -23,7 +23,7 @@ function checkTrophies(state, unlock) {
   if (state.mode === 'creative') return;
   if (state.colonies.some(c => c?.people >= 8)) unlock('starhaven-settlers');
   if (state.meteors) unlock('starhaven-meteor');
-  if (state.colonies.filter(Boolean).length >= 2) unlock('starhaven-outpost');
+  if (state.colonies.filter(c => c?.people).length >= 2) unlock('starhaven-outpost');
   if (state.deliveries) unlock('starhaven-cargo');
   if (state.colonies.slice(0, 3).every(c => c?.discovered)) unlock('starhaven-signal');
   if (state.won) unlock('starhaven-haven');
@@ -32,7 +32,7 @@ function checkTrophies(state, unlock) {
   if (state.colonies.some(c => c?.discovery?.treaty)) unlock('starhaven-choir');
   if (state.colonies.some(c => c?.sites.includes('dyson'))) unlock('starhaven-sun');
   if (state.safeSols === 100) unlock('starhaven-survival');
-  if (state.colonies.every(Boolean)) unlock('starhaven-galaxy');
+  if (state.colonies.every(c => c?.people)) unlock('starhaven-galaxy');
   if (population(state) >= 1000000) unlock('starhaven-million');
   if (state.sol >= 60001) unlock('starhaven-millennium');
 }
@@ -82,7 +82,8 @@ export default function GameCanvas({ onExit }) {
       input(key);
       paint();
     }
-    const onMap = () => !ui.stack.length && !game.state.event && ui.tab !== 1;
+    const onMap = () => !ui.stack.length && !game.state.event && ui.tab !== 1 &&
+      !(game.state.colonies[game.state.active].phase < 2);
     function move(e) {
       if (!e.isPrimary) return;
       const bounds = el.getBoundingClientRect();

@@ -1,7 +1,7 @@
 import { sky, planet, building, rocket, shape, oval, landscape } from './landscape.js';
 import { newGame } from './colony.js';
 
-const outpost = newGame().colonies[0];
+const outpost = newGame('creative').colonies[0];
 for (const [i, name] of [[9, 'mine'], [17, 'farm'], [18, 'solar'], [23, 'home'], [29, 'pump'], [32, 'port']]) {
   outpost.sites[i] = name;
 }

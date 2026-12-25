@@ -1,4 +1,5 @@
 import { coordinates, tileIndex } from './planets.js';
+import { allowed } from './phases.js';
 
 // Trade lots contain five units. Keep the original three price cycles first.
 const market = {
@@ -113,6 +114,10 @@ export const buildings = {
   home: housing('Habitat', 4, -1, 'home', '8 beds for new settlers', { beds: 8 }),
   park: leisure('Sky garden', 5, -1, 'park', '+15 morale · Faster growth', { gardens: 1 }),
   port: space('Shipyard', 8, -3, 'port', 'Launch ships · Upgrades earn credits', { unique: true }),
+  air: resource('Air scrubber', 2, -1, 'pump', '2 oxygen per sol', { yields: { oxygen: 2 } }),
+  reclaimer: resource('Water reclaimer', 3, -1, 'pump', '1 water per sol · One per base', {
+    yields: { water: 1 }, unique: true,
+  }),
 
   cabin: housing('Crew cabin', 2, 0, 'home', '3 beds · No power needed', { beds: 3 }),
   tower: housing('Residential tower', 9, -3, 'home', '22 beds', { beds: 22, requires: { engineering: 1 } }),
@@ -308,6 +313,7 @@ export function siteError(c, w, kind, tile, state) {
   if (!b?.cost || !Number.isInteger(tile) || tile < 0 || tile >= c.sites.length || !w.land[tile]) {
     return 'Choose a building and a site.';
   }
+  if (!allowed(c, w, kind, b)) return 'Complete the current colony phase first.';
   if (c.sites[tile]) return 'That site is occupied.';
   const ground = w.land[tile];
   if (b.site && ground !== b.site) return `Choose ${terrain[b.site]}.`;
@@ -340,6 +346,7 @@ export function upgradeInfo(c, tile, state) {
 export function upgrade(c, tile, state) {
   const b = buildings[c.sites[tile]], level = c.levels?.[tile] ?? 1;
   if (!Number.isInteger(tile) || !b?.cost) return 'Select a building to upgrade.';
+  if (c.phase < 4) return 'Upgrades unlock when the pioneers arrive.';
   if (level >= maxLevel) return 'Max level';
   if (state.mode !== 'creative') {
     const cost = upgradeCost(b, level), error = missing(c, cost);
@@ -418,7 +425,7 @@ export function industryForecast(c, w, state) {
     const online = power > 0 ? reserve(b.inputs, level) : level;
     result.power += power * online;
     result.income -= (b.upkeep ?? 0) * level;
-    if (b.beds) {
+    if (b.beds && !(kind === 'hub' && c.phase)) {
       const extra = b.group === 'Housing' && kind !== 'hub' ? 2 * nearby(c, tile, 'road', 'bridge') : 0;
       result.beds += (b.beds + extra) * level;
     }

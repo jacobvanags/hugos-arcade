@@ -88,30 +88,35 @@ test('offline app: controller navigation, all games, save across restarts and qu
     await page.locator('canvas[aria-label^="Starhaven"]').waitFor();
   }
   await enterStarhaven();
-  await tap(0); // select the mine
-  await tap(0); // build on the first valid ore vein
-  await tap(3); // end sol
-  async function openModes() {
-    await tap(9); // Start: Command
-    await tap(12);
-    await tap(12);
-    await tap(15);
-    await tap(0); // Game modes
+  for (let i = 0; i < 5; i++) await tap(0); // launch, fly twice, scan, land
+  for (let i = 0; i < 5; i++) {
+    await tap(0); // select the next required system
+    await tap(0); // build on a valid tile
   }
-  await openModes();
+  await tap(0); // stock supplies
+  await tap(0); // invite the pioneers
+  await tap(9); // Start: Command
+  await tap(13);
+  await tap(0); // Game modes
   await tap(12); // wrap to Creative
   await tap(0);
   await tap(3);
   assert.equal((await readProgress()).starhaven['colony-creative'].sol, 2);
-  await openModes();
+  await tap(9); // Creative has the full Command menu
+  await tap(12);
+  await tap(12);
+  await tap(15);
+  await tap(0);
   await tap(0); // resume campaign
   assert.equal((await readProgress()).starhaven.settings.mode, 'campaign');
   await tap(1);
   await page.locator('.tower-defense:focus').waitFor();
   const { colony } = (await readProgress()).starhaven;
-  assert.equal(colony.sol, 2);
-  assert.equal(colony.colonies[0].sites[9], 'mine');
-  assert.equal(colony.colonies[0].alloy, 12);
+  assert.equal(colony.sol, 4);
+  assert.equal(colony.colonies[0].eta, 6);
+  assert.equal(colony.colonies[0].people, 0);
+  assert.equal(colony.colonies[0].phase, 3);
+  assert.equal(colony.colonies[0].alloy, 11);
   await app.close();
   // Simulate the first update with the same bytes the website distributes.
   // The restarted renderer must then work entirely from its offline cache.
@@ -125,12 +130,15 @@ test('offline app: controller navigation, all games, save across restarts and qu
     (await net.fetch('arcade://local/')).headers.get('X-Arcade-Revision')), sha256);
   assert.equal((await readProgress())['cheese-run'].progress.difficulty, 'medium');
   await enterStarhaven();
+  await tap(0); // resume shuttle flight after the offline restart
   await tap(3);
   await tap(1);
   await page.locator('.tower-defense:focus').waitFor();
   const resumed = (await readProgress()).starhaven.colony;
-  assert.equal(resumed.sol, 3);
-  assert.equal(resumed.colonies[0].alloy, 16);
+  assert.equal(resumed.sol, 6);
+  assert.equal(resumed.colonies[0].phase, 4);
+  assert.equal(resumed.colonies[0].people, 4);
+  assert.equal(resumed.colonies[0].residents.length, 4);
   await tap(12);
   await tap(15);
   await tap(15);

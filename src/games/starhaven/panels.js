@@ -3,6 +3,7 @@ import { blueprintInfo, upgradeInfo, researchPanel } from './industry.js';
 import { terrain, terraformPanel, worldAt } from './planets.js';
 import { fleetPanel } from './fleet.js';
 import { societyPanel } from './society.js';
+import { allowed, stages, phaseGoal } from './phases.js';
 
 export const open = (id, fields) => ({ type: 'open', page: { id, ...fields } });
 const row = (title, detail, action = null) => ({ title, detail, action });
@@ -14,9 +15,11 @@ const groups = [...new Set(Object.values(buildings).map(b => b.group))];
 
 function catalog(state, page) {
   const c = state.colonies[state.active];
-  const list = Object.entries(buildings).filter(([, b]) => b.cost);
+  const world = worldAt(state);
+  const list = Object.entries(buildings).filter(([k, b]) => b.cost && allowed(c, world, k, b));
   if (!page.group) {
-    return panel('Construction', `${list.length} blueprints · Choose a category, then a building`, groups.map(group => {
+    return panel('Construction', `${list.length} blueprints available · Choose a category, then a building`, groups.filter(g =>
+      list.some(([, b]) => b.group === g)).map(group => {
       const names = list.filter(([, b]) => b.group === group).map(([, b]) => b.name);
       return row(group, `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`, open('catalog', { group }));
     }));
@@ -36,7 +39,7 @@ function sitePanel(state, tile) {
   const ground = worldAt(state).land[tile];
   const rows = [];
   if (b?.cost) {
-    rows.push(row(`Upgrade ${b.name}`, `${upgradeInfo(c, tile, state)} · Output and power scale with level`,
+    if (!(c.phase < 4)) rows.push(row(`Upgrade ${b.name}`, `${upgradeInfo(c, tile, state)} · Output and power scale with level`,
       (c.levels[tile] ?? 1) < 3 ? { type: 'upgrade', tile } : null));
     if (kind === 'port') rows.push(row('Fleet', 'Design and dispatch ships', open('fleet')));
     if (kind === 'lab') rows.push(row('Research', 'Spend your science points', open('research')));
@@ -47,14 +50,16 @@ function sitePanel(state, tile) {
   } else if (!b) {
     if (ground === '?') rows.push(row('Field journal', 'Study this signal and meet local life', open('journal')));
     for (const [key, def] of Object.entries(buildings)) {
-      if (!def.cost || !def.site || def.site !== ground) continue;
+      if (!def.cost || !def.site || def.site !== ground || !allowed(c, worldAt(state), key, def)) continue;
       rows.push(row(`Build ${def.name}`, `${blueprintInfo(state, key)} · ${def.text}`, { type: 'build', kind: key, tile }));
     }
     if ('.gd'.includes(ground)) rows.push(row('Construction', 'Choose a blueprint to place here', open('catalog', { tile })));
-  } else rows.push(row('Meet the crew', 'Residents, families and requests', open('people')));
-  rows.push(row('Terrain & climate', 'Site projects and planet-wide terraforming', open('planet', { tile })));
+  } else if (c.phase) rows.push(row('Drone lander', '2 power · No beds. Pioneers live in sealed habitats.', open('journey')));
+  else rows.push(row('Meet the crew', 'Residents, families and requests', open('people')));
+  if (!(c.phase < 5)) rows.push(row('Terrain & climate', 'Site projects and planet-wide terraforming', open('planet', { tile })));
+  if (c.phase < 5 && !rows.length) rows.push(row('Site unavailable', 'More site projects unlock during Expansion.'));
   return panel(`${b?.name ?? terrain[ground]} · Site ${tile + 1}`,
-    b ? `Level ${c.levels[tile] ?? 1} · ${b.text}` : 'Select a project for this site', rows);
+    kind === 'hub' && c.phase ? 'Remote construction base' : b ? `Level ${c.levels[tile] ?? 1} · ${b.text}` : 'Select a project for this site', rows);
 }
 
 function missionPanel(state) {
@@ -76,29 +81,46 @@ function missionPanel(state) {
     [...rows.slice(next), ...rows.slice(0, next)]);
 }
 
-export function panelFor(state, page) {
+export function panelFor(state, page, ui = {}) {
   const w = worldAt(state), c = state.colonies[state.active];
+  const early = c.phase < 4, growing = c.phase < 5;
   switch (page.id) {
+    case 'welcome':
+      return panel('First landing', 'Your original colony is safe. Switch between both saves in Command → Game modes.', [
+        row('Start a new expedition', 'Explore an uninhabited planet and prepare it for the first crew.', { type: 'mode', mode: 'campaign' }),
+        row('Continue my original colony', `Resume ${w.name} on sol ${state.sol}.`, { type: 'mode', mode: 'legacy' }),
+      ]);
+    case 'journey': {
+      const guide = ['Launch a probe and travel to the signal.', 'Scan the planet and select a landing zone.',
+        'Build power, water, oxygen, food and shelter. Then call the first shuttle.',
+        'Grow to 8 residents and build a school or sky garden.',
+        'Run a lab with 12+ people at 80% morale for three sols.',
+        'Wonders unlocked. Build orbital cities and settle new worlds.'];
+      return panel('Colonization', phaseGoal(state, c, w, forecast(c, w, state)) || 'Your colony is thriving.',
+        stages.slice(1).map((name, i) => row(`${i + 1}. ${name}  ·  ${i + 1 < c.phase ? 'Done' : i + 1 === c.phase ? 'Now' : 'Next'}`, guide[i])));
+    }
     case 'command':
       return panel('Command', `${capital(state.mode)}  /  ${w.name}  /  Sol ${state.sol}  ·  Time paused`, [
-        row('Construction', 'All building categories', open('catalog')),
-        row('Research', `${state.science} science · Five branches`, open('research')),
-        row('People', `${c.people} settlers${c.request ? ' · New request' : ''}`, open('people')),
-        row('Fleet', `${state.ships.length} ships · Routes & surveys`, open('fleet')),
-        row('Terraform', `${w.climate} · Stage ${c.terraform ?? 0}/3`, open('planet')),
-        row('Field journal', 'Pets, ruins & alien life', open('journal')),
-        row('Missions', capital(state.mode), open('missions')),
-        row('Game modes', 'Four separate saves', open('modes')),
-        row('Reports', 'Growth, warnings & arrivals', open('reports')),
+        c.phase < 3 ? row('Colonization', stages[c.phase], open('journey')) : row('Construction', 'Available building categories', open('catalog')),
+        !growing && row('Research', `${state.science} science · Five branches`, open('research')),
+        !early && row('People', `${c.people} settlers${c.request ? ' · New request' : ''}`, open('people')),
+        !growing && row('Fleet', `${state.ships.length} ships · Routes & surveys`, open('fleet')),
+        !growing && row('Terraform', `${w.climate} · Stage ${c.terraform ?? 0}/3`, open('planet')),
+        !early && row('Field journal', 'Pets, ruins & alien life', open('journal')),
+        !early && row('Missions', capital(state.mode), open('missions')),
+        row('Game modes', 'Independent saves', open('modes')),
+        (!early || state.active > 0) && row('Reports', 'Growth, warnings & arrivals', open('reports')),
         row('How to play', 'Controls and strategy', open('help')),
-      ]);
+      ].filter(Boolean));
     case 'catalog': return catalog(state, page);
     case 'site': return sitePanel(state, page.tile);
     case 'missions': return missionPanel(state);
     case 'modes':
-      return panel('Game modes', 'Switch at any time. Each mode saves independently on this profile.',
-        Object.entries(modes).map(([mode, description]) =>
-          row(capital(mode) + (mode === state.mode ? ' · Playing' : ''), description, { type: 'mode', mode })));
+      return panel('Game modes', 'Switch at any time. Each mode saves independently on this profile.', [
+        ...Object.entries(modes).map(([mode, description]) =>
+          row(capital(mode) + (mode === state.mode && (mode !== 'campaign' || state.phased) ? ' · Playing' : ''), description, { type: 'mode', mode })),
+        ...(ui.legacy ? [row('Original campaign', 'Your colony from before the first landing update.', { type: 'mode', mode: 'legacy' })] : []),
+      ]);
     case 'planet': return terraformPanel(state, page);
     case 'research': return researchPanel(state);
     case 'fleet': return fleetPanel(state, page, system(state), goods);
@@ -124,7 +146,8 @@ export function panelFor(state, page) {
       ]);
     case 'help':
       return panel('Flight manual', 'A sol is a day on all colonies. Time starts paused. Each action saves.', [
-        row('Start small', 'Choose a mine, then orange ore. Solar arrays power homes, farms and pumps.'),
+        row('First landing', 'Launch a probe, advance two sols, scan the planet and pick a landing zone.'),
+        row('Life support', 'Build the five systems. Store oxygen, water and food before calling settlers.'),
         row('Build & explore', 'Drag to pan. Zoom with + / − or triggers. Select a site for upgrades or projects.'),
         row('Look after people', 'Open People to fund requests. Add jobs, schools, clinics and parks as you grow.'),
         row('From ore to orbit', 'Build a lab for science. Learn Engineering to turn iron into steel and parts.'),

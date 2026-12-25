@@ -18,6 +18,21 @@ function order(s, type, fields = {}) {
   assert.equal(act(s, { type, ...fields }), null, `${type} at sol ${s.sol}`);
 }
 
+function establish(s) {
+  order(s, 'depart');
+  order(s, 'next');
+  order(s, 'next');
+  order(s, 'survey');
+  order(s, 'land', { tile: 24 });
+  for (const [kind, tile] of [['solar', 2], ['pump', 4], ['air', 3], ['farm', 15], ['home', 5]]) {
+    order(s, 'build', { kind, tile });
+  }
+  order(s, 'next');
+  order(s, 'invite');
+  order(s, 'next');
+  order(s, 'next');
+}
+
 test('original saves keep their buildings, signals and landers; modes and profiles survive restart independently', () => {
   const storage = new class extends Map {
     get length() { return this.size; }
@@ -38,6 +53,8 @@ test('original saves keep their buildings, signals and landers; modes and profil
     flights: [{ from: 0, to: 1, good: null, arrival: 12 }],
   });
   const game = play(player);
+  assert.equal(game.ui.stack[0].id, 'welcome');
+  game.select({ type: 'mode', mode: 'legacy' });
   assert.equal(game.state.colonies[0].sites.length, 441);
   assert.equal(game.state.colonies[0].sites[9], 'mine');
   assert.equal(game.state.colonies[0].discovered, true);
@@ -45,10 +62,12 @@ test('original saves keep their buildings, signals and landers; modes and profil
   assert.equal(game.state.colonies[1].people, 4);
   assert.equal(game.state.colonies[0].alloy, 13);
   const campaign = serialize(game.state);
-  for (const mode of ['sandbox', 'survival', 'creative']) {
+  for (const mode of ['campaign', 'sandbox', 'survival', 'creative']) {
     game.select({ type: 'mode', mode });
     assert.equal(game.state.sol, 1);
+    if (mode !== 'creative') game.select({ type: 'depart' });
     game.input('y');
+    assert.equal(game.state.sol, 2);
   }
   game.select({ type: 'build', kind: 'dyson', tile: 2 });
   assert.equal(game.state.colonies[0].sites[2], 'dyson');
@@ -61,6 +80,9 @@ test('original saves keep their buildings, signals and landers; modes and profil
   assert.equal(resumed.state.mode, 'creative');
   assert.equal(resumed.state.colonies[0].sites[2], 'dyson');
   resumed.select({ type: 'mode', mode: 'campaign' });
+  assert.equal(resumed.state.sol, 2);
+  assert.equal(resumed.state.colonies[0].people, 0);
+  resumed.select({ type: 'mode', mode: 'legacy' });
   assert.deepEqual(serialize(resumed.state), campaign);
 });
 
@@ -69,6 +91,7 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   const { input, tick, select } = game;
   tick(8000);
   assert.equal(game.state.sol, 1);
+  establish(game.state);
   for (const speed of [1, 2, 5, 10]) {
     const sol = game.state.sol;
     input('view');
@@ -80,7 +103,7 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   input('b');
   select({ type: 'plan', kind: 'mine' });
   tick(800);
-  assert.equal(game.state.sol, 5);
+  assert.equal(game.state.sol, 10);
   input('a');
   assert.equal(game.state.colonies[0].sites[9], 'mine');
   game.state.sol = 29;
@@ -100,19 +123,19 @@ test('missions, research and deep-space surveys lead to a real fourth settlement
   const s = newGame();
   const c = s.colonies[0];
   assert.ok(act(s, { type: 'claim', mission: 0 }));
-  for (const [kind, tile] of [['mine', 9], ['solar', 10], ['lab', 11]]) order(s, 'build', { kind, tile });
+  establish(s);
+  for (const [kind, tile] of [['mine', 9], ['solar', 10], ['park', 8]]) order(s, 'build', { kind, tile });
   const claim = panelFor(s, { id: 'missions' }).rows[0].action;
   assert.equal(act(s, claim), null);
   assert.ok(act(s, claim));
   order(s, 'next');
   order(s, 'next');
+  order(s, 'build', { kind: 'lab', tile: 11 });
+  order(s, 'next');
+  order(s, 'next');
   order(s, 'research', { branch: 'space' });
   order(s, 'build', { kind: 'home', tile: 14 });
   order(s, 'build', { kind: 'solar', tile: 16 });
-  order(s, 'next');
-  order(s, 'build', { kind: 'pump', tile: 22 });
-  order(s, 'next');
-  order(s, 'build', { kind: 'farm', tile: 15 });
   order(s, 'next');
   order(s, 'next');
   order(s, 'build', { kind: 'port', tile: 17 });
@@ -127,11 +150,11 @@ test('missions, research and deep-space surveys lead to a real fourth settlement
   assert.ok(c.alloy >= 8);
   order(s, 'trade', { good: 'alloy', buy: false });
   order(s, 'trade', { good: 'alloy', buy: false });
-  for (let i = 0; i < 4; i++) order(s, 'next');
   order(s, 'launch', { to: 3 });
   for (let i = 0; i < 3; i++) order(s, 'next');
   order(s, 'visit', { to: 3 });
   assert.equal(worldAt(s).name, 'Waverly');
+  assert.equal(s.colonies[3].phase, 2);
 });
 
 test('a passenger keeps their identity in transit and does not lose a reserved bed', () => {
@@ -174,10 +197,10 @@ test('districts grow only with supplies, power and access; grid adjacency crosse
 });
 
 test('Command pages and categories link every blueprint, plus people, cargo and the galaxy', () => {
-  const s = newGame();
+  const s = newGame('creative');
   const catalog = panelFor(s, open('catalog').page);
   const entries = catalog.rows.flatMap(row => panelFor(s, row.action.page).rows);
-  assert.equal(new Set(entries.map(r => r.action.kind)).size, 68);
+  assert.equal(new Set(entries.map(r => r.action.kind)).size, 70);
   for (const r of panelFor(s, { id: 'command' }).rows) {
     assert.ok(panelFor(s, r.action.page).rows.length);
   }

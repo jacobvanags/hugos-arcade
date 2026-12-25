@@ -2,24 +2,32 @@ import { makeWorlds, worldAt, worlds, terrainAction } from './planets.js';
 import { goods, buildings, construct, upgrade, recycle, industryForecast, prices, research, techs } from './industry.js';
 import { initSociety, advanceSociety, syncResidents, wellBeing, scanSignal, societyAction } from './society.js';
 import { initFleet, advanceFleet, fleetAction } from './fleet.js';
+import { advancePhase, expeditionOrder, phaseGoal } from './phases.js';
 
 export { worlds, terrain } from './planets.js';
 export { buildings, goods, output, siteError, prices } from './industry.js';
 
 export const modes = {
-  campaign: 'Build up the home system, then chart the galaxy. Earn mission rewards.',
+  campaign: 'Scout a planet, build life support and welcome the first pioneers.',
   sandbox: 'Start with extra resources and open borders. No required missions.',
   survival: 'Scarce supplies and frequent emergencies. Keep 12 settlers safe for 100 sols.',
   creative: 'Free construction, unlimited supplies, all tech and worlds unlocked. No disasters.',
 };
 
-function landing(mode) {
+function landing(mode, phase, world) {
   const sites = Array(441).fill(null);
-  sites[24] = 'hub';
-  const c = { sites, people: 4, levels: {}, discovered: false, orbital: 0, mood: 0, reputation: 0 };
+  if (!phase) sites[24] = 'hub';
+  const c = { sites, people: phase ? 0 : 4, levels: {}, discovered: false, orbital: 0, mood: 0, reputation: 0 };
   for (const g of goods) c[g] = mode === 'sandbox' ? 20 : 0;
   if (mode === 'survival') Object.assign(c, { alloy: 9, water: 5, food: 5 });
   else if (mode !== 'sandbox') Object.assign(c, { alloy: 12, water: 8, food: 8 });
+  if (phase) {
+    c.phase = phase;
+    // 13 alloy for air, water, food and shelter. The lander powers two
+    // units; even a dim rogue world can afford the remaining solar arrays.
+    c.alloy = 13 + 3 * Math.ceil(3 / world.sun) + (mode === 'sandbox' ? 20 : mode === 'survival' ? 2 : 5);
+    c.oxygen = 0;
+  }
   return c;
 }
 
@@ -30,10 +38,12 @@ function replenish(state) {
 }
 
 export function newGame(mode = 'campaign', seed = 1) {
+  const phased = mode !== 'creative';
   return restore({
     mode, seed, sol: 1, credits: mode === 'sandbox' ? 150 : mode === 'survival' ? 6 : 12,
-    active: 0, colonies: [landing(mode)], flights: [], deliveries: 0, meteors: 0, streak: 0, won: false,
-    news: 'Welcome to Starhaven! Open Command for construction, research and game modes.',
+    active: 0, phased, colonies: [landing(mode, phased ? 1 : 0, worlds[0])],
+    flights: [], deliveries: 0, meteors: 0, streak: 0, won: false,
+    news: phased ? 'A faint signal beyond the moon. Your pioneers are waiting back home.' : 'Creative mode · All blueprints available.',
   });
 }
 
@@ -104,18 +114,28 @@ export function forecast(colony, world, state) {
   const { net, power, beds, gardens } = industry;
   const social = wellBeing(colony, industry);
   const supply = Math.ceil(people / (state?.mode === 'survival' ? 3 : 4));
-  for (const good of ['alloy', 'food', 'water']) net[good] += landerSupply(world, good) - (good === 'alloy' ? 0 : supply);
+  for (const good of ['alloy', 'food', 'water']) {
+    const scavenged = !colony.phase || (good === 'alloy' && colony.phase >= 3) ? landerSupply(world, good) : 0;
+    net[good] += scavenged - (good === 'alloy' ? 0 : supply);
+  }
+  if (colony.phase) net.oxygen -= Math.ceil(people / 8);
+  if (colony.phase < 4) {
+    const status = colony.phase < 3 ? 'No surface base' : `Drone base · ${colony.oxygen} oxygen`;
+    return { ...industry, ...net, morale: 0, growth: 0, orbit: 0, status, problem: power < 0 ? 'Power outage' : '', income: 0 };
+  }
   const orbit = orbitalGrowth(colony, industry);
-  const shortage = ['water', 'food'].find(g => colony[g] + net[g] < 0);
+  const shortage = ['water', 'food', 'oxygen'].find(g => colony[g] + net[g] < 0);
   const cramped = people > beds;
   const problem = power < 0 ? 'Power outage' : shortage ? `No ${shortage}` : cramped ? 'Overcrowded' : '';
   const morale = problem ? 25 : Math.max(0, Math.min(100, 70 + gardens * 15 + (people < beds ? 5 : 0) + social.morale + industry.morale));
-  const reserves = colony.food + net.food >= 2 && colony.water + net.water >= 2;
+  const reserves = colony.food + net.food >= 2 && colony.water + net.water >= 2 &&
+    (!colony.phase || colony.oxygen + net.oxygen >= 2);
   const inbound = state?.ships?.reduce((n, ship) => n + (ship.trip?.op === 'move' &&
     state.colonies[ship.trip.to] === colony ? ship.trip.count : 0), 0) ?? 0;
+  const limit = colony.phase === 4 ? Math.min(8, beds) : beds;
   const growth = problem ? -Math.min(2, people - 2) : !reserves ? 0
-    : Math.min(Math.max(0, beds - people - inbound), (gardens ? 4 : 2) + social.growth);
-  const status = problem || (people === beds ? 'All beds full' : !reserves ? 'Stock food and water' : `+${growth} settlers next sol`);
+    : Math.min(Math.max(0, limit - people - inbound), (gardens ? 4 : 2) + social.growth);
+  const status = problem || (people === beds ? 'All beds full' : !reserves ? 'Stock life support' : `+${growth} settlers next sol`);
   return { ...industry, ...net, morale, growth, orbit, status, problem,
     income: Math.floor(people / 4) + industry.income + Math.floor(colony.orbital / 10000) };
 }
@@ -136,6 +156,8 @@ export function flightError(state, to, good) {
   const from = state.active, colony = state.colonies[from];
   if (!Number.isInteger(to) || !worlds[to] || from === to) return 'Choose another world.';
   if (!state.surveyed[to]) return 'Send an explorer from Fleet first.';
+  if (colony.phase < 5) return 'Shipyards unlock in Expansion.';
+  if (state.colonies[to]?.phase < 3) return 'Visit the planet and land your drones first.';
   const free = state.mode === 'creative';
   if (!free && !colony.sites.includes('port')) return 'Build a shipyard first.';
   if (!free && forecast(colony, worldAt(state), state).power < 0) return 'Restore power to the shipyard.';
@@ -166,12 +188,17 @@ function advance(state) {
     if (next.orbit < 0) warnings.push(`${local[i].name}: orbital evacuation`);
     // Apply departures on the ground before incoming passenger ships dock.
     if (next.growth < 0) syncResidents(state, c, i);
-    if (!local[i].ice && c.water <= 2 * Math.ceil(c.people / 4)) warnings.push(`${worlds[i].name} needs water`);
+    if (c.people && !local[i].ice && c.water <= 2 * Math.ceil(c.people / 4)) warnings.push(`${worlds[i].name} needs water`);
     if (next.problem) reports.push(`${worlds[i].name}: ${next.problem.toLowerCase()}`);
     else if (next.growth) reports.push(`${worlds[i].name}: +${next.growth} settlers`);
   });
   state.credits = Math.max(0, state.credits + income);
   state.sol++;
+  state.colonies.forEach((c, i) => {
+    if (!c?.phase || c.phase === 6) return;
+    const notice = advancePhase(state, c, local[i], forecast(c, local[i], state));
+    if (notice) reports.unshift(notice);
+  });
   state.flights = state.flights.filter(f => {
     if (f.arrival > state.sol) return true;
     if (f.good) {
@@ -179,8 +206,8 @@ function advance(state) {
       state.deliveries++;
       reports.unshift(`${worlds[f.to].name} received 6 ${f.good}`);
     } else {
-      state.colonies[f.to] = landing(state.mode);
-      reports.unshift(`Landed on ${worlds[f.to].name}! Visit via Orbit`);
+      state.colonies[f.to] = landing(state.mode, f.probe ? 2 : 0, local[f.to]);
+      reports.unshift(f.probe ? `Probe reached ${worlds[f.to].name}. Visit via Orbit to survey.` : `Landed on ${worlds[f.to].name}! Visit via Orbit`);
     }
     return false;
   });
@@ -214,6 +241,10 @@ export function act(state, action) {
 function command(state, action) {
   const { type, kind, tile, to, good } = action;
   const from = state.active, world = worldAt(state), c = state.colonies[from];
+  if (['depart', 'survey', 'land', 'invite'].includes(type)) return expeditionOrder(state, action, world, forecast(c, world, state));
+  if (!from && c.phase < 3 && !c.eta && type === 'next') return phaseGoal(state, c, world, forecast(c, world, state));
+  if (c.phase < 4 && !['next', 'visit', 'build', 'recycle', 'society'].includes(type)) return 'Land your pioneers first.';
+  if (c.phase === 4 && ['research', 'terrain', 'fleet'].includes(type)) return 'Unlock Expansion first.';
   switch (type) {
     case 'build': return construct(c, world, kind, tile, state);
     case 'upgrade': return upgrade(c, tile, state);
@@ -246,7 +277,7 @@ function command(state, action) {
       if (freight) c[good] -= 6;
       else c.alloy -= 8;
       const arrival = state.sol + 2 + worlds[to].tier;
-      state.flights.push({ from, to, good: freight ? good : null, departure: state.sol, arrival });
+      state.flights.push({ from, to, good: freight ? good : null, departure: state.sol, arrival, probe: !freight && state.mode !== 'creative' });
       state.news = `Ship bound for ${worlds[to].name}. Arrival: sol ${arrival}.`;
       break;
     }
@@ -277,7 +308,7 @@ function command(state, action) {
 export const missions = [
   ['First light', 'Run a mine and a solar array on Verdant.', s => ['mine', 'solar'].every(k => s.colonies[0].sites.includes(k))],
   ['Home sweet home', 'Grow Verdant to 12 residents with a sky garden.', s => s.colonies[0].people >= 12 && s.colonies[0].sites.includes('park')],
-  ['Liftoff', 'Land a second colony using Orbit.', s => s.colonies.filter(Boolean).length >= 2],
+  ['Liftoff', 'Welcome the first crew on another planet.', s => s.colonies.filter(c => c?.people).length >= 2],
   ['Supply lines', 'Deliver a shipment between colonies.', s => s.deliveries > 0],
   ['Starhaven', 'Keep 12 people at 80% morale on all 3 home worlds for 3 sols.', s => s.won],
   ['First contact', 'Decode an alien signal and negotiate a pact in the journal.', s => s.colonies.some(c => c?.discovery?.treaty)],
@@ -286,7 +317,7 @@ export const missions = [
   ['New skies', 'Complete all three climate stages on one world.', s => s.colonies.some(c => c?.terraform === 3)],
   ['A thousand windows', 'House 100 settlers across your colonies.', s => s.colonies.reduce((n, c) => n + (c?.people ?? 0), 0) >= 100],
   ['Harness a star', 'Build a Dyson sphere using Energy 3 and Space 3.', s => s.colonies.some(c => c?.sites.includes('dyson'))],
-  ['One galaxy', 'Settle all 12 worlds.', s => s.colonies.every(Boolean)],
+  ['One galaxy', 'Settle all 12 worlds.', s => s.colonies.every(c => c?.people)],
   ['One million', 'Grow orbital cities with rings, space elevators and oxygen to reach 1M people.', s => population(s) >= 1000000],
 ];
 
@@ -302,8 +333,11 @@ function claim(state, mission) {
 export function objective(state) {
   const c = state.colonies[state.active], w = worldAt(state);
   const f = forecast(c, w, state);
+  if (c.phase < 4) return phaseGoal(state, c, w, f);
   if (f.power < 0) return 'Restore power with a solar array.';
+  if (f.problem === 'No oxygen') return 'Build or upgrade an air scrubber.';
   if (f.problem) return `${f.problem}! ${f.beds < c.people ? 'Build a habitat.' : 'Buy supplies in Trade.'}`;
+  if (c.phase < 6) return phaseGoal(state, c, w, f);
   if (state.mode === 'survival') return `Survival · ${state.safeSols}/100 safe sols with 12+ on Verdant`;
   if (state.mode === 'creative') return 'Creative · Free builds and all research unlocked';
   const mission = missions[state.completed.length];

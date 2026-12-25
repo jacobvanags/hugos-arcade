@@ -1,24 +1,42 @@
-import { act, goods, buildings, siteError, terrain, modes, newGame, restore, serialize } from './colony.js';
+import { act, forecast, goods, buildings, siteError, terrain, modes, newGame, restore, serialize } from './colony.js';
 import { camera, follow, neighbor, zoom } from './landscape.js';
 import { controls, speeds } from './interface.js';
 import { worldAt } from './planets.js';
 import { open } from './panels.js';
+import { allowed, foundation } from './phases.js';
 
-const slot = mode => mode === 'campaign' ? 'colony' : `colony-${mode}`;
 const wrap = (i, count) => count ? (i + count) % count : 0;
 
 // Keep the simulation clock separate from drawing and from the profile's
 // play-time counter. Never accrue catch-up time in a menu or suspended tab.
 export function session({ load, save, exit, notify }) {
+  const original = load('colony');
+  const legacy = !!original?.colonies && !original.phased;
+  const settings = load('settings');
+  const slot = mode => mode === 'legacy' || (mode === 'campaign' && !legacy) ? 'colony' : `colony-${mode}`;
   function read(mode) {
     const data = load(slot(mode));
     return data?.colonies ? restore(data) : newGame(mode, Math.floor(Math.random() * 0xffffffff));
   }
-  const last = load('settings')?.mode;
-  let state = read(Object.hasOwn(modes, last) ? last : 'campaign');
+  const last = settings?.mode;
+  let selected = legacy && (last === 'legacy' || !settings?.expeditions && (!last || last === 'campaign'))
+    ? 'legacy' : Object.hasOwn(modes, last) ? last : 'campaign';
+  let state = read(selected);
   const ui = controls(state);
+  function focusFoundation() {
+    const c = state.colonies[state.active], w = worldAt(state);
+    if (c.phase !== 3) return;
+    const list = foundation(w);
+    const next = list.findIndex(kind => !c.sites.includes(kind));
+    ui.row = forecast(c, w, state).power < 0 ? 0 : next < 0 ? list.length : next;
+  }
+  focusFoundation();
+  ui.legacy = legacy;
+  if (selected === 'legacy' && !settings?.expeditions && !state.event) {
+    ui.stack.push({ id: 'welcome', offset: 0, previous: 0 });
+  }
   function store() {
-    save(slot(state.mode), serialize(state));
+    save(slot(selected), serialize(state));
   }
   function cancel() {
     ui.kind = null;
@@ -42,6 +60,7 @@ export function session({ load, save, exit, notify }) {
   function plan(kind) {
     if (ui.kind === kind && !ui.stack.length) return cancel();
     const w = worldAt(state), c = state.colonies[state.active], b = buildings[kind];
+    if (!b || !allowed(c, w, kind, b)) { ui.error = 'Complete the current colony phase first.'; return; }
     const error = i => siteError(c, w, kind, i, state);
     const preferred = ui.stack.find(p => p.id === 'site')?.tile;
     let tile = preferred ?? c.sites.findIndex((_, i) => !error(i));
@@ -62,6 +81,7 @@ export function session({ load, save, exit, notify }) {
   function select(action) {
     if (!action) return;
     const { type, tile } = action;
+    const colony = state.colonies[state.active];
     ui.error = ui.note = '';
     if (type === 'exit') return exit();
     if (state.event && type !== 'society') return;
@@ -80,27 +100,33 @@ export function session({ load, save, exit, notify }) {
         return;
       }
       case 'tab':
+        if (action.tab === 2 && colony.phase < 4) return;
+        if (action.tab === 1 && colony.phase < 5 && !state.active) return;
         cancel();
         ui.tab = action.tab;
         ui.row = 0;
         return;
       case 'zoom':
+        if (colony.phase < 3) return;
         zoom(ui.cam, action.step);
         if (ui.map) follow(ui.cam, ui.tile);
         return;
       case 'center':
         ui.cam = camera();
-        ui.tile = 24;
+        ui.tile = colony.base ?? 24;
+        follow(ui.cam, ui.tile);
         return;
       case 'mode':
-        if (!Object.hasOwn(modes, action.mode)) return;
-        if (action.mode !== state.mode) {
+        if (!Object.hasOwn(modes, action.mode) && !(legacy && action.mode === 'legacy')) return;
+        if (action.mode !== selected) {
           store();
-          state = read(action.mode);
+          selected = action.mode;
+          state = read(selected);
           Object.assign(ui, controls(state), { touch: ui.touch, pad: ui.pad });
+          focusFoundation();
           store();
-          save('settings', { mode: state.mode });
         } else close();
+        save('settings', { mode: selected, expeditions: true });
         return;
       case 'speed':
         if (speeds.includes(action.speed)) ui.speed = action.speed;
@@ -118,18 +144,32 @@ export function session({ load, save, exit, notify }) {
         return close();
       case 'plan': return plan(action.kind);
       case 'site':
+        if (colony.phase < 3) {
+          if (colony.phase === 2 && colony.scanned) return select({ type: 'land', tile });
+          return;
+        }
         ui.tile = tile;
         if (ui.kind) return select({ type: 'build', kind: ui.kind, tile });
-        if (worldAt(state).land[tile] === '?' && !state.colonies[state.active].discovered) return select({ type: 'scan', tile });
+        if (worldAt(state).land[tile] === '?' && !colony.discovered) return select({ type: 'scan', tile });
         return select(open('site', { tile }));
     }
+    const before = colony.phase;
     const error = act(state, action);
     if (error) { ui.error = error; notify('error', state); return; }
+    if (before !== colony.phase || ['depart', 'survey', 'invite'].includes(type)) {
+      close();
+      cancel();
+      ui.row = 0;
+      ui.speed = 0;
+      ui.tab = 0;
+      ui.tile = colony.base ?? 24;
+    }
     if (type === 'next') ui.progress = 0;
     if (type === 'visit') {
       ui.tab = 0;
-      ui.tile = 24;
+      ui.tile = state.colonies[state.active].base ?? 24;
       ui.cam = camera();
+      follow(ui.cam, ui.tile);
       ui.sector = Math.floor(state.active / 3);
     }
     if (state.event || ['visit', 'build', 'recycle', 'scan'].includes(type)) {
@@ -140,6 +180,7 @@ export function session({ load, save, exit, notify }) {
       // Return to the fleet or ship, not a stale module or destination picker.
       do { back(); } while (ui.stack.at(-1)?.id === 'fleet' && ui.stack.at(-1).view && ui.stack.at(-1).view !== 'ship');
     }
+    if (!state.event && ['build', 'recycle', 'invite', 'visit'].includes(type)) focusFoundation();
     if (type === 'scan') select(open('journal'));
     if (ui.stack.length) ui.note = state.news;
     store();
@@ -163,6 +204,7 @@ export function session({ load, save, exit, notify }) {
     if (key === 'view') return select({ type: 'speed', speed: speeds[wrap(speeds.indexOf(ui.speed) + 1, speeds.length)] });
     if (key === 'lt' || key === 'rt') return select({ type: 'zoom', step: key === 'lt' ? -1 : 1 });
     if (key === 'x') {
+      if (state.colonies[state.active].phase < 3) return;
       if (ui.map) cancel();
       else {
         ui.tab = 0;
@@ -172,14 +214,20 @@ export function session({ load, save, exit, notify }) {
     } else if (key === 'y') select({ type: 'next' });
     else if (key === 'a') select(ui.map ? { type: 'site', tile: ui.tile } : ui.menu[ui.row]);
     else if (key === 'lb' || key === 'rb' || (!ui.map && ['left', 'right'].includes(key))) {
-      select({ type: 'tab', tab: wrap(ui.tab + (key === 'lb' || key === 'left' ? -1 : 1), 3) });
+      const local = state.colonies[state.active];
+      const tabs = [0];
+      if (state.active || !(local.phase < 5)) tabs.push(1);
+      if (!(local.phase < 4)) tabs.push(2);
+      const step = key === 'lb' || key === 'left' ? -1 : 1;
+      select({ type: 'tab', tab: tabs[wrap(tabs.indexOf(ui.tab) + step, tabs.length)] });
     } else if (ui.map) {
       ui.tile = neighbor(ui.tile, key);
       follow(ui.cam, ui.tile);
     } else ui.row = wrap(ui.row + (key === 'up' ? -1 : 1), ui.menu.length);
   }
   function tick(ms) {
-    if (!ui.speed || ui.map || ui.stack.length || state.event) return;
+    const c = state.colonies[state.active];
+    if (!ui.speed || ui.map || ui.stack.length || state.event || (!state.active && c.phase < 3 && !c.eta)) return;
     ui.progress += ms * ui.speed / 8000;
     if (ui.progress >= 1) {
       const rest = ui.progress - 1;

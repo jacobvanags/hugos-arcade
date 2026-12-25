@@ -127,7 +127,7 @@ function depart(state, ship, order, worlds, goods, forecast) {
       if (!capacity.survey) return 'Fit a survey array first.';
       if (state.surveyed[to] || dest) return 'This world is already charted.';
       if (surveying(state, to)) return 'Survey already in progress.';
-    } else if (!dest) return 'Choose a settled world.';
+    } else if (!dest || dest.phase < 4) return 'Choose a world where the pioneers have landed.';
   }
   const { locked, sols, fuel, wear } = plan(state, ship, worlds, to, belt);
   if (locked) return locked;
@@ -345,7 +345,7 @@ function missionPanel(state, page, ship, worlds, goods) {
     const rows = [];
     worlds.forEach((w, i) => {
       const dest = state.colonies[i];
-      if (!dest || i === home) return;
+      if (!dest || dest.phase < 4 || i === home) return;
       rows.push(row(w.name, `${journey(plan(state, ship, worlds, i))}${dest.sites.includes('port') ? '' : ' · No shipyard for return'}`,
         open(view, { ...fields, to: i })));
     });

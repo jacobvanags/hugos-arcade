@@ -67,7 +67,7 @@ function assign(c, buildings = {}, stats = {}) {
   c.sites.forEach((kind, tile) => {
     if (!kind) return;
     const b = buildings[kind], level = c.levels?.[tile] ?? 1;
-    const count = b?.beds ?? (kind === 'hub' ? 4 : kind === 'home' ? 8 : 0);
+    const count = kind === 'hub' && c.phase ? 0 : b?.beds ?? (kind === 'hub' ? 4 : kind === 'home' ? 8 : 0);
     for (let j = 0; j < count * level; j++) beds.push(tile);
     if (kind === 'hub' || kind === 'home' || b?.group === 'Housing') return;
     const slots = b?.jobs ?? (b?.group === 'Factories' ? 4 : 2);
@@ -283,7 +283,7 @@ export function advanceSociety(state, worlds, buildings, forecast) {
     news.push('Cargo prices back to normal');
   }
   state.colonies.forEach((c, i) => {
-    if (!c) return;
+    if (!c?.people) return;
     settled.push(i);
     const oldRequest = c.request;
     syncResidents(state, c, i);
