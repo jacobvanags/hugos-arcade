@@ -144,9 +144,9 @@ export function renderLevelComplete(ctx, game) {
   label(ctx, game.currentLevelIdx - game.levelOffset === 17 ? finale : 'Level complete!', 400, 207, 33, '#ffe087');
   label(ctx, game.currentLevel.name, 400, 248, 19);
   label(ctx, `${game.player.score} points    •    +${game.runCheese} cheese`, 400, 289, 18, '#a0efd6');
-  const unlock = config.weapons[game.lastWeaponUnlock];
-  label(ctx, unlock ? `Unlocked: ${unlock.name}` : `${game.player.catsDefeated} cats defeated   •   ${game.levelTime.toFixed(1)}s`,
-    400, 327, 16, unlock ? '#ffcd61' : '#c4c9e6');
+  const unlocks = [game.lastWorldUnlock, config.weapons[game.lastWeaponUnlock]?.name].filter(Boolean);
+  label(ctx, unlocks.length ? `Unlocked: ${unlocks.join(' + ')}` : `${game.player.catsDefeated} cats defeated   •   ${game.levelTime.toFixed(1)}s`,
+    400, 327, 16, unlocks.length ? '#ffcd61' : '#c4c9e6');
   button(ctx, [269, 366, 262, 54], DECK ? 'A   Back to map' : touch ? 'Back to map' : 'Back to map   ↵', game.input.getMouse(), '#ffd976', 18);
   ctx.restore();
 }

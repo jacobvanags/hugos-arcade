@@ -59,6 +59,12 @@ export class Game {
   get unlockedLevels() { return this.routes[this.building].unlockedLevels; }
   set unlockedLevels(count) { this.routes[this.building].unlockedLevels = count; }
   get levelOffset() { return this.building * courseCount; }
+  get openWorldCount() {
+    // 18 means the last main level is playable; 19 means it was cleared.
+    // Stop at the first unfinished world, even on old out-of-order saves.
+    const unfinished = this.routes.findIndex(route => route.unlockedLevels <= mainCount);
+    return unfinished < 0 ? this.routes.length : unfinished + 1;
+  }
 
   constructor() {
     this.canvas = null;
@@ -187,7 +193,7 @@ export class Game {
 
   loadLevel(levelIdx) {
     const source = levels[levelIdx];
-    if (!source) return;
+    if (!source || (source.building ?? 0) >= this.openWorldCount) return;
     // Local mutable terrain: a collapsing shelf must not change replays.
     const level = { ...source, goal: { ...source.goal }, tiles: source.tiles.map(row => row.slice()) };
 
@@ -197,6 +203,7 @@ export class Game {
     this.state = 'playing';
     this.levelTime = 0;
     this.lastWeaponUnlock = null;
+    this.lastWorldUnlock = null;
     this.secretFoundFlash = 0;
 
     this.boss = null;
@@ -325,7 +332,9 @@ export class Game {
 
     const step = this.input.isPressed('KeyQ') ? -1 : this.input.isPressed('KeyE') ? 1 : 0;
     if (step || Number.isInteger(action)) {
-      this.building = step ? (this.building + step + destinations.length) % destinations.length : action;
+      const count = this.openWorldCount;
+      if ((step && count === 1) || action >= count) return this.sound('warning');
+      this.building = step ? (this.building + step + count) % count : action;
       this.mouseMapX = mapNodes[this.selectedNode].x;
       this.mouseMapY = mapNodes[this.selectedNode].y;
       this.sound('tap');
@@ -792,9 +801,10 @@ export class Game {
 
     const completedIdx = this.currentLevelIdx - this.levelOffset;
 
-    if (completedIdx < mainCount && completedIdx + 1 >= this.unlockedLevels) {
+    if (completedIdx < mainCount && completedIdx + 1 === this.unlockedLevels) {
       this.unlockedLevels = completedIdx + 2;
       if (completedIdx < mainCount - 1) this.selectedNode = mapNodes.find(n => n.levelIdx === completedIdx + 1).id;
+      else this.lastWorldUnlock = destinations[this.building + 1]?.name;
     }
 
     // Weapon unlock
@@ -975,6 +985,7 @@ export class Game {
           ? selected.id : mapNodes.find(n => n.levelIdx === Math.min(mainCount - 1, unlockedLevels - 1)).id;
         return { unlockedLevels, selectedNode };
       });
+      this.building = Math.min(this.building, this.openWorldCount - 1);
       this.home = createHome(state.home);
       this.autoFire = state.autoFire ?? (!DECK && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
       if (state.difficulty && config.difficulties[state.difficulty]) {

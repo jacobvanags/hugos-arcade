@@ -211,6 +211,16 @@ export function renderWorldMap(ctx, game, t) {
   label(ctx, home.cheese, 150, 33, home.cheese >= 10000 ? 13 : 17, '#ffe68f', 'left');
   destinations.forEach(({ name }, i) => {
     const rect = worldRect(i);
+    if (i >= game.openWorldCount) {
+      const x = rect[0] + 44;
+      box(ctx, ...rect, 13, '#24263d', '#474b69');
+      disc(ctx, x - 30, 22, 5, '#c4c7dd');
+      disc(ctx, x - 30, 22, 3, '#24263d');
+      box(ctx, x - 36, 22, 12, 8, 2, '#c4c7dd');
+      label(ctx, name, x + 8, 24, 14, '#d3d5eb');
+      label(ctx, `Beat ${destinations[i - 1].name}`, x, 42, 11, '#ffe095');
+      return;
+    }
     const active = i === building;
     const color = ['#ffda75', '#e3b4ff', '#8ce7dc'][i];
     button(ctx, rect, '', pointer, active ? color : null);

@@ -220,8 +220,10 @@ test('shoulder buttons change pages and keyboard selection crosses page boundari
   assert.equal(game.hideout.item, 0);
 });
 
+const worldsOpen = { routes: [{ unlockedLevels: 19 }, { unlockedLevels: 19 }] };
+
 function withPet(pet, mod = null) {
-  const { game } = harness({ home: { owned: [pet, mod].filter(Boolean), pet, mod } });
+  const { game } = harness({ ...worldsOpen, home: { owned: [pet, mod].filter(Boolean), pet, mod } });
   game.loadLevel(0);
   assert.equal(game.player.pet, pet);
   return game;
@@ -561,9 +563,64 @@ test('each destination has 18 main courses, six bosses and three secret routes',
   }
 });
 
+test('worlds require the prior finale, not just access to it or all its secret levels', () => {
+  const { game, tap, press, render, save } = harness({
+    unlockedLevels: 18, secretLevelsUnlocked: [18, 19, 20],
+  });
+  render();
+  tap(374, 32);
+  tap(466, 32);
+  press('KeyQ');
+  press('KeyE');
+  updateCheesePad(game, { pressed: { x: true } });
+  game.update(frame);
+  game.loadLevel(21);
+  game.loadLevel(42);
+  assert.equal(game.state, 'map');
+  assert.equal(game.building, 0);
+  game.loadLevel(20);
+  game.completeLevel();
+  assert.equal(game.openWorldCount, 1);
+  game.loadLevel(17);
+  game.completeLevel();
+  assert.equal(game.openWorldCount, 1);
+  game.boss.mode = 'gone';
+  game.completeLevel();
+  assert.equal(game.lastWorldUnlock, 'Mansion');
+  assert.equal(game.openWorldCount, 2);
+  render();
+  const resumed = harness(save());
+  resumed.tap(466, 32);
+  assert.equal(resumed.game.building, 0);
+  resumed.press('KeyQ');
+  assert.equal(resumed.game.building, 1);
+  resumed.press('KeyE');
+  assert.equal(resumed.game.building, 0);
+});
+
+test('old out-of-order saves keep later progress but resume in an open world', () => {
+  const { game, save } = harness({
+    building: 2, routes: [18, 19, 6].map(unlockedLevels => ({ unlockedLevels })),
+    secretLevelsUnlocked: [39, 60],
+  });
+  assert.equal(game.building, 0);
+  assert.equal(game.openWorldCount, 1);
+  game.saveProgress();
+  const resumed = harness(save());
+  assert.deepEqual(resumed.game.routes.map(r => r.unlockedLevels), [18, 19, 6]);
+  assert.deepEqual(resumed.game.secretLevelsUnlocked, [39, 60]);
+  resumed.game.loadLevel(17);
+  resumed.game.boss.mode = 'gone';
+  resumed.game.completeLevel();
+  resumed.press('Enter');
+  resumed.tap(466, 32);
+  assert.equal(resumed.game.building, 2);
+  assert.equal(resumed.game.unlockedLevels, 6);
+});
+
 test('old House saves, independent map selections, gear and keyboard, controller and tap switching', () => {
   const { game, tap, press, save, render } = harness({
-    unlockedLevels: 9, unlockedWeapons: ['pistol', 'shotgun'], secretLevelsUnlocked: [18], selectedNode: 3,
+    unlockedLevels: 19, unlockedWeapons: ['pistol', 'shotgun'], secretLevelsUnlocked: [18], selectedNode: 3,
   });
   assert.equal(game.selectedNode, 3);
   tap(374, 32);
@@ -577,6 +634,15 @@ test('old House saves, independent map selections, gear and keyboard, controller
   assert.deepEqual(game.player.weapons, ['pistol', 'shotgun']);
   game.completeLevel();
   press('Enter');
+  tap(466, 32);
+  assert.equal(game.building, 1);
+  game.unlockedLevels = 18;
+  game.loadLevel(38);
+  assert.equal(game.openWorldCount, 2);
+  game.boss.mode = 'gone';
+  game.completeLevel();
+  assert.equal(game.lastWorldUnlock, 'Hotel');
+  press('Enter');
   updateCheesePad(game, { pressed: { x: true }, held: {} });
   game.update(frame);
   assert.equal(game.building, 2);
@@ -586,7 +652,7 @@ test('old House saves, independent map selections, gear and keyboard, controller
   game.completeLevel();
   const resumed = harness(save());
   assert.equal(resumed.game.building, 2);
-  assert.deepEqual(resumed.game.routes.map(r => r.unlockedLevels), [9, 2, 2]);
+  assert.deepEqual(resumed.game.routes.map(r => r.unlockedLevels), [19, 19, 2]);
   assert.equal(resumed.game.home.cheese, game.home.cheese);
   resumed.press('KeyQ');
   assert.equal(resumed.game.selectedNode, 1);
@@ -599,7 +665,7 @@ test('old House saves, independent map selections, gear and keyboard, controller
 
 test('new keycards open the correct bonus rooms and persist only their own secret level', () => {
   for (const def of worldSecrets.slice(3)) {
-    const { game, save } = harness();
+    const { game, save } = harness(worldsOpen);
     game.loadLevel(def.levelIdx);
     const parent = mapNodes.find(n => n.levelIdx === def.levelIdx % 21);
     game.unlockedLevels = parent.levelIdx + 1;
@@ -632,7 +698,7 @@ test('new keycards open the correct bonus rooms and persist only their own secre
 
 test('Mansion and Hotel opening levels can be cleared with the starter gear using movement inputs', () => {
   for (const index of [21, 42]) {
-    const { game, press } = harness();
+    const { game, press } = harness({ routes: worldsOpen.routes.slice(0, index / 21) });
     press('KeyF');
     press(index === 21 ? 'KeyE' : 'KeyQ');
     press('Enter');
@@ -654,7 +720,7 @@ test('Mansion and Hotel opening levels can be cleared with the starter gear usin
 
 test('all courses, moving terrain, checkpoint retry and bonus rooms can update and draw', () => {
   const before = JSON.stringify(levels);
-  const { game, render } = harness();
+  const { game, render } = harness(worldsOpen);
   const kinds = new Set();
   for (const [index, level] of levels.entries()) {
     game.loadLevel(index);
@@ -720,8 +786,12 @@ test('all 18 bosses gate the goal through three phases and their defeat animatio
   const { game, render } = harness();
   const attacks = new Set();
   for (const [index, level] of levels.entries()) {
-    if (level.secret || index % 3 !== 2) continue;
+    if (level.secret) continue;
     game.loadLevel(index);
+    if (index % 3 !== 2) {
+      game.completeLevel();
+      continue;
+    }
     const b = game.boss;
     game.completeLevel();
     assert.equal(game.state, 'playing');
@@ -748,6 +818,8 @@ test('all 18 bosses gate the goal through three phases and their defeat animatio
   }
   assert.ok(attacks.has('pan') && attacks.has('oil') && attacks.has('slam'));
   assert.deepEqual(game.routes.map(r => r.unlockedLevels), [19, 19, 19]);
+  assert.equal(game.openWorldCount, 3);
+  assert.deepEqual(game.secretLevelsUnlocked, []);
   assert.deepEqual(game.unlockedWeapons, ['pistol', 'shotgun', 'machinegun', 'launcher']);
 });
 
