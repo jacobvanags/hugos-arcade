@@ -1,11 +1,12 @@
 import { config } from './config.js';
 import { achievements as achievementDefs } from './achievements.js';
 import { levels } from './data/levels.js';
+import { destinations, courseCount, mainCount } from './data/destinations.js';
 import { mapNodes, findNodeInDirection } from './data/map-data.js';
 import { createInputManager } from '../../shared/input-manager.js';
 import { DECK } from '../../shared/gamepad.js';
 import { createParticleSystem, emitExplosion, emitSparkle } from '../../shared/particle-system.js';
-import { createPlayer, updatePlayer, damagePlayer, tryShoot, getCurrentWeapon } from './systems/player-system.js';
+import { createPlayer, updatePlayer, damagePlayer, tryShoot, getCurrentWeapon, scoreValue } from './systems/player-system.js';
 import { createEnemy, updateEnemies, damageEnemy } from './systems/enemy-system.js';
 import { createBullets, updateProjectiles, checkBulletEnemyHits, checkEnemyBulletPlayerHits, checkSplashDamage } from './systems/projectile-system.js';
 import { createCamera, updateCamera, shakeCamera, getCameraOffset } from './systems/camera-system.js';
@@ -16,7 +17,7 @@ import { renderLevel, renderPickups, renderGoal, renderSecretObjects } from './r
 import { renderHUD, renderLevelComplete, renderGameOver, renderPause, renderGate, hitPause, pauseRequested } from './rendering/hud-renderer.js';
 import { renderProjectiles, renderFloatingTexts, updateFloatingTexts, addFloatingText } from './rendering/effects-renderer.js';
 import { renderWorldMap, isNodeAccessible, isNodeVisible, hitTestDifficultyButton, mapAction } from './rendering/map-renderer.js';
-import { renderTunnel, renderSecretFoundOverlay } from './rendering/tunnel-renderer.js';
+import { renderBonusHint, renderTunnel, renderSecretFoundOverlay } from './rendering/tunnel-renderer.js';
 import { setupWorld, updateWorld, afterWorld } from './systems/world-system.js';
 import { renderWorld } from './rendering/world-renderer.js';
 import { setupBoss, updateBoss, hurtBoss, bossLocked } from './systems/boss-system.js';
@@ -42,7 +43,8 @@ export const manifest = {
       'Z / X / Click': 'Shoot',
       'F': 'Toggle auto-fire',
       'H': 'Visit hideout from the map',
-      'Q / E / 1-4': 'Switch Weapon',
+      'Q / E': 'Change world on the map / Switch weapon',
+      '1-4': 'Switch weapon',
       'P': 'Pause',
       'Escape': 'Exit',
     },
@@ -52,6 +54,12 @@ export const manifest = {
 export { achievementDefs as achievements };
 
 export class Game {
+  get selectedNode() { return this.routes[this.building].selectedNode; }
+  set selectedNode(id) { this.routes[this.building].selectedNode = id; }
+  get unlockedLevels() { return this.routes[this.building].unlockedLevels; }
+  set unlockedLevels(count) { this.routes[this.building].unlockedLevels = count; }
+  get levelOffset() { return this.building * courseCount; }
+
   constructor() {
     this.canvas = null;
     this.ctx = null;
@@ -64,12 +72,12 @@ export class Game {
     this.levelTime = 0;
 
     // Map state
-    this.selectedNode = 0;
+    this.building = 0;
+    this.routes = destinations.map(() => ({ unlockedLevels: 1, selectedNode: 0 }));
     this.mouseMapX = mapNodes[0].x;
     this.mouseMapY = mapNodes[0].y;
 
     // Progression
-    this.unlockedLevels = 1;
     this.secretLevelsUnlocked = [];
     this.home = createHome();
     this.autoFire = false;
@@ -89,7 +97,7 @@ export class Game {
 
     // Secret system
     this.secretState = null;        // active secret puzzle in current level
-    this.activeTunnel = null;       // { theme, duration, timer, secret }
+    this.activeTunnel = null;       // { duration, timer, secret }
     this.bonusSecret = null;        // the secret def that triggered the bonus room
     this.secretFoundFlash = 0;      // overlay timer
 
@@ -136,7 +144,14 @@ export class Game {
 
   hurtPlayer(amount = 1) {
     const p = this.player;
-    if (!damagePlayer(p, amount)) return false;
+    const shield = p.booUsed;
+    if (!damagePlayer(p, amount)) {
+      if (!shield && p.booUsed) {
+        addFloatingText(this.floatingTexts, p.x, p.y - 32, 'Blocked!', '#d8c2ff');
+        this.sound('flag');
+      }
+      return false;
+    }
     this.shake(5);
     this.sound('hurt');
     if (this.api.settings.particles) emitExplosion(this.particles, p.x, p.y, { count: 9, color: '#ff5b76' });
@@ -151,14 +166,16 @@ export class Game {
   }
 
   spawnPlayer(point, previous) {
-    const hp = config.worldHP[this.currentLevel.world] || config.player.maxHP;
+    const hp = (config.worldHP[this.currentLevel.world] || config.player.maxHP) + (this.home.mods.includes('heart') ? 1 : 0);
     const p = createPlayer(point.x, point.y, [...this.unlockedWeapons]);
     Object.assign(p, {
       hp, maxHP: hp, invincibleTimer: config.player.spawnSafetyTime,
       currentWeaponIdx: Math.min(previous?.currentWeaponIdx ?? this.lastWeaponIdx, p.weapons.length - 1),
       hat: this.home.hat, outfit: this.home.outfit, pet: this.home.pet,
-      mod: this.home.mod, autoFire: this.autoFire,
+      mods: [...this.home.mods], autoFire: this.autoFire,
       score: previous?.score || 0, catsDefeated: previous?.catsDefeated || 0,
+      booUsed: previous?.booUsed ?? false, petPickups: previous?.petPickups ?? 0,
+      petShots: previous?.petShots ?? 0, zapReady: 0,
       damageTaken: Boolean(previous),
     });
     this.player = p;
@@ -176,6 +193,7 @@ export class Game {
 
     this.currentLevel = level;
     this.currentLevelIdx = levelIdx;
+    this.building = level.building ?? 0;
     this.state = 'playing';
     this.levelTime = 0;
     this.lastWeaponUnlock = null;
@@ -207,7 +225,7 @@ export class Game {
               enemy.hp = hp;
               enemy.shootInterval = enemy.shootInterval * scaling.shootMult;
               enemy.bulletSpeed = enemy.bulletSpeed * scaling.speedMult;
-              enemy.bossName = scaling.name;
+              enemy.bossName = level.bossName ?? scaling.name;
             }
           }
           this.enemies.push(enemy);
@@ -237,7 +255,11 @@ export class Game {
     if (!room) { this.state = 'map'; return; }
 
     this.bonusSecret = secret;
-    this.currentLevel = { ...room, goal: room.goal };
+    this.currentLevel = { ...room, building: this.building };
+    if (this.building) {
+      this.currentLevel.world = secret.def.world;
+      this.currentLevel.name = `${destinations[this.building].rooms[secret.def.world]} Treasure Room`;
+    }
     this.state = 'bonus';
     this.levelTime = 0;
 
@@ -283,9 +305,7 @@ export class Game {
       }
       this.input.update();
     }
-    const encounter = this.boss?.alive && this.boss.mode !== 'waiting';
-    this.music?.tick(this.state === 'paused' ? -1 :
-      this.state === 'playing' ? (encounter ? 7 : this.currentLevel.world) : 6);
+    this.music?.tick(this);
   }
 
   // ─── Map navigation ───────────────────────────────────────────
@@ -303,7 +323,17 @@ export class Game {
     }
     if (this.input.isPressed('KeyF') || action === 'auto') return this.toggleFire();
 
-    const isAccessible = (node) => isNodeAccessible(node, this.unlockedLevels, this.secretLevelsUnlocked);
+    const step = this.input.isPressed('KeyQ') ? -1 : this.input.isPressed('KeyE') ? 1 : 0;
+    if (step || Number.isInteger(action)) {
+      this.building = step ? (this.building + step + destinations.length) % destinations.length : action;
+      this.mouseMapX = mapNodes[this.selectedNode].x;
+      this.mouseMapY = mapNodes[this.selectedNode].y;
+      this.sound('tap');
+      this.saveProgress();
+      return;
+    }
+
+    const isAccessible = node => isNodeAccessible(node, this.unlockedLevels, this.secretLevelsUnlocked, this.levelOffset);
 
     // Navigate between nodes
     const dirs = [
@@ -338,14 +368,14 @@ export class Game {
       }
       if (diffHit) return; // clicked the active button — consume click
       for (const node of mapNodes) {
-        if (!isNodeVisible(node, this.unlockedLevels, this.secretLevelsUnlocked)) continue;
+        if (!isNodeVisible(node, this.unlockedLevels, this.secretLevelsUnlocked, this.levelOffset)) continue;
         const dx = mouse.x - node.x;
         const dy = mouse.y - node.y;
         if (dx * dx + dy * dy < 25 * 25) {
           if (isAccessible(node)) {
             if (this.selectedNode === node.id) {
               // Double-click / already selected → launch
-              this.loadLevel(node.levelIdx);
+              this.loadLevel(this.levelOffset + node.levelIdx);
               this.sound('jump');
             } else {
               this.selectedNode = node.id;
@@ -361,7 +391,7 @@ export class Game {
     if (this.input.isPressed('Enter') || this.input.isPressed('Space') || action === 'play') {
       const node = mapNodes[this.selectedNode];
       if (node && isAccessible(node)) {
-        this.loadLevel(node.levelIdx);
+        this.loadLevel(this.levelOffset + node.levelIdx);
         this.sound('jump');
       }
     }
@@ -411,7 +441,14 @@ export class Game {
     }
     if (!tryShoot(p, this.input, closest < Infinity)) return;
     const weapon = getCurrentWeapon(p);
+    // Count volleys, not pellets, so Split Shot and shotguns stay in sync.
+    const blast = p.pet === 'dragon' && ++p.petShots % 4 === 0;
     for (const b of createBullets(p.x + p.facing * 12, p.y + 2, p.facing, weapon)) {
+      if (blast) {
+        b.explosive = true;
+        b.splashRadius = b.splashRadius ? b.splashRadius * 2 : 64;
+        b.color = '#ff693f';
+      }
       const theta = angle + Math.atan2(b.vy, Math.abs(b.vx));
       b.vx = p.facing * weapon.speed * Math.cos(theta);
       b.vy = weapon.speed * Math.sin(theta);
@@ -428,18 +465,25 @@ export class Game {
     const player = this.player;
     for (const p of this.pickups) {
       if (p.collected) continue;
-      if (player.pet && p.type === 'cheese' && Math.hypot(player.x - p.x, player.y - p.y) < 98) {
+      if (player.pet === 'bee' && p.type === 'cheese' && Math.hypot(player.x - p.x, player.y - p.y) < 98) {
         p.x += (player.x - p.x) * dt * 14;
         p.y += (player.y - p.y) * dt * 14;
       }
       if (!pickupOverlap(player, p)) continue;
       p.collected = true;
       if (p.type === 'cheese') {
-        player.score += config.pickups.cheese;
-        this.home.cheese++;
-        this.runCheese++;
+        const amount = player.mods.includes('cheese') ? 2 : 1;
+        const points = scoreValue(player, config.pickups.cheese);
+        player.score += points;
+        this.home.cheese += amount;
+        this.runCheese += amount;
+        if (player.pet === 'fish' && ++player.petPickups % 4 === 0 && player.hp < player.maxHP) {
+          player.hp++;
+          addFloatingText(this.floatingTexts, player.x, player.y - 38, '+1 heart', '#ff8da8');
+          this.sound('flag');
+        }
         this.saveProgress();
-        addFloatingText(this.floatingTexts, p.x, p.y - 10, `+${config.pickups.cheese}`, '#FFD700');
+        addFloatingText(this.floatingTexts, p.x, p.y - 10, amount === 2 ? '+2 cheese' : `+${points}`, '#FFD700');
         this.sound('pickup');
         if (this.api.settings.particles) emitSparkle(this.particles, p.x, p.y, { count: 8, color: '#FFD700' });
       } else if (p.type === 'heart') {
@@ -477,11 +521,25 @@ export class Game {
     this.shoot();
 
     // ─── Enemies ───
-    const enemyProjectiles = updateEnemies(this.patrols, level.tiles, player.x, player.y, dt);
+    const enemyProjectiles = updateEnemies(this.patrols, level.tiles, player.x, player.y, dt, player.pet);
     for (const ep of enemyProjectiles) this.projectiles.push(ep);
 
     // ─── Projectiles ───
     updateProjectiles(this.projectiles, level.tiles, dt);
+    if (player.pet === 'bot' && player.clock >= player.zapReady) {
+      let nearest = -1, range = 80;
+      for (const [i, bullet] of this.projectiles.entries()) {
+        if (!bullet.fromEnemy) continue;
+        const distance = Math.hypot(bullet.x - player.x, bullet.y - player.y);
+        if (distance < range) { nearest = i; range = distance; }
+      }
+      if (nearest !== -1) {
+        const [bullet] = this.projectiles.splice(nearest, 1);
+        player.zapReady = player.clock + 3;
+        addFloatingText(this.floatingTexts, bullet.x, bullet.y, 'Zap!', '#82faff');
+        this.sound('zap');
+      }
+    }
 
     // ─── Bullet-enemy hits (on-screen only) ───
     const hits = checkBulletEnemyHits(this.projectiles, this.enemies, this.camera);
@@ -545,11 +603,12 @@ export class Game {
       const isFallingOnTop = player.vy > 0 && playerBottom < e.y && playerBottom >= enemyTop - 8;
 
       if (isFallingOnTop) {
-        player.vy = -config.player.enemyBounceForce;
+        const sprig = player.pet === 'frog';
+        player.vy = -config.player.enemyBounceForce * (sprig ? 1.4 : 1);
         player.cutting = false;
         player.canDoubleJump = true;
         player.airDash = true;
-        if (damageEnemy(e, 1)) {
+        if (damageEnemy(e, sprig ? 3 : 1)) {
           this.onEnemyKilled(e, player);
         } else {
           this.sound('bounce');
@@ -631,7 +690,6 @@ export class Game {
 
   startTunnel(secretState) {
     this.activeTunnel = {
-      theme: secretState.def.tunnel.theme,
       duration: secretState.def.tunnel.duration,
       timer: 0,
       secret: secretState,
@@ -661,6 +719,7 @@ export class Game {
     // Unlock the secret level
     if (!this.secretLevelsUnlocked.includes(reward.unlocksLevelIdx)) {
       this.secretLevelsUnlocked.push(reward.unlocksLevelIdx);
+      this.selectedNode = mapNodes.find(n => this.levelOffset + n.levelIdx === reward.unlocksLevelIdx).id;
     }
 
     this.secretFoundFlash = 3.0; // show overlay for 3 seconds
@@ -675,10 +734,17 @@ export class Game {
   // ─── Other state updates ──────────────────────────────────────
 
   onEnemyKilled(enemy, player) {
-    player.score += enemy.score;
+    const points = scoreValue(player, enemy.score);
+    player.score += points;
     player.catsDefeated++;
     this.totalCatsDefeated++;
-    addFloatingText(this.floatingTexts, enemy.x, enemy.y - 20, `+${enemy.score}`, '#FFD700');
+    if (player.pet === 'fox') {
+      this.home.cheese++;
+      this.runCheese++;
+      addFloatingText(this.floatingTexts, enemy.x, enemy.y - 44, '+1 cheese', '#ffde81');
+    }
+    this.saveProgress();
+    addFloatingText(this.floatingTexts, enemy.x, enemy.y - 20, `+${points}`, '#FFD700');
     if (enemy !== this.boss) this.sound('hit');
     if (this.api.settings.particles) {
       emitExplosion(this.particles, enemy.x, enemy.y, { count: 12, color: enemy.bodyColor, speed: 80, gravity: 200 });
@@ -718,18 +784,17 @@ export class Game {
   completeLevel() {
     if (this.state !== 'playing' || !this.player.alive || bossLocked(this)) return;
     this.state = 'complete';
-    const reward = this.boss ? 8 : 4;
+    const reward = (this.boss ? 8 : 4) * (this.player.mods.includes('prize') ? 2 : 1);
     this.home.cheese += reward;
     this.runCheese += reward;
     this.totalScore += this.player.score;
     this.lastWeaponIdx = this.player.currentWeaponIdx;
 
-    const completedIdx = this.currentLevelIdx;
+    const completedIdx = this.currentLevelIdx - this.levelOffset;
 
-    // Only advance regular level progression for levels 0-17 (not secrets 18-20)
-    if (completedIdx < 18 && completedIdx + 1 >= this.unlockedLevels) {
+    if (completedIdx < mainCount && completedIdx + 1 >= this.unlockedLevels) {
       this.unlockedLevels = completedIdx + 2;
-      if (completedIdx < 17) this.selectedNode = mapNodes.find(n => n.levelIdx === completedIdx + 1).id;
+      if (completedIdx < mainCount - 1) this.selectedNode = mapNodes.find(n => n.levelIdx === completedIdx + 1).id;
     }
 
     // Weapon unlock
@@ -747,6 +812,7 @@ export class Game {
 
     this.api.scores.submit(this.player.score, {
       level: completedIdx + 1,
+      building: destinations[this.building].name,
       time: Math.floor(this.levelTime),
       catsDefeated: this.player.catsDefeated,
     });
@@ -754,11 +820,15 @@ export class Game {
     this.api.achievements.unlock('cheese-run-first-level');
     if (!this.player.damageTaken) this.api.achievements.unlock('cheese-run-no-damage');
     if (this.levelTime < 30) this.api.achievements.unlock('cheese-run-speedrun');
-    if (this.unlockedLevels >= 7) this.api.achievements.unlock('cheese-run-world-1');   // Kitchen + Pantry
-    if (this.unlockedLevels >= 13) this.api.achievements.unlock('cheese-run-world-2');  // Garden + Sewers
-    if (this.unlockedLevels >= 19) {                                                     // Rooftops + Warehouse
-      this.api.achievements.unlock('cheese-run-world-3');
-      this.api.achievements.unlock('cheese-run-all-levels');
+    if (this.building === 0) {
+      if (this.unlockedLevels >= 7) this.api.achievements.unlock('cheese-run-world-1');
+      if (this.unlockedLevels >= 13) this.api.achievements.unlock('cheese-run-world-2');
+      if (this.unlockedLevels > mainCount) {
+        this.api.achievements.unlock('cheese-run-world-3');
+        this.api.achievements.unlock('cheese-run-all-levels');
+      }
+    } else if (this.unlockedLevels > mainCount) {
+      this.api.achievements.unlock(this.building === 1 ? 'cheese-run-mansion' : 'cheese-run-hotel');
     }
   }
 
@@ -786,9 +856,7 @@ export class Game {
         renderHideout(ctx, this);
         break;
       case 'tunnel':
-        if (this.activeTunnel) {
-          renderTunnel(ctx, this.activeTunnel.theme, this.activeTunnel.timer / this.activeTunnel.duration, this.totalTime);
-        }
+        if (this.activeTunnel) renderTunnel(ctx, this);
         break;
       case 'playing':
       case 'paused':
@@ -820,7 +888,7 @@ export class Game {
     renderPickups(ctx, this.pickups, this.levelTime);
     if (bossLocked(this)) renderGate(ctx, level.goal);
     else renderGoal(ctx, level.goal, this.levelTime, level.secret);
-    renderSecretObjects(ctx, this.secretState, this.levelTime);
+    renderSecretObjects(ctx, this.secretState, this.levelTime, level);
     renderTreasure(ctx, this);
     for (const e of this.patrols) {
       if (Math.abs(e.x - this.camera.x - config.width / 2) < config.width / 2 + 70) renderEnemy(ctx, e);
@@ -841,10 +909,6 @@ export class Game {
     const worldTheme = config.worlds[level.world];
     const offset = getCameraOffset(this.camera);
 
-    // Darker tint for bonus rooms
-    ctx.fillStyle = '#030308';
-    ctx.fillRect(0, 0, config.width, config.height);
-
     ctx.save();
     ctx.translate(offset.x, offset.y);
     renderLevel(ctx, level, worldTheme, this.camera, this.totalTime);
@@ -854,30 +918,11 @@ export class Game {
     renderFloatingTexts(ctx, this.floatingTexts);
     ctx.restore();
 
-    // Eerie overlay
-    ctx.fillStyle = 'rgba(0,0,0,0.15)';
-    ctx.fillRect(0, 0, config.width, config.height);
-
-    // Bonus room label
-    if (this.levelTime < 2) {
-      const alpha = this.levelTime < 1 ? this.levelTime : 2 - this.levelTime;
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#FFD700';
-      ctx.font = 'bold 20px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(level.name || 'Secret Area', config.width / 2, 88);
-      ctx.font = '12px monospace';
-      ctx.fillStyle = '#AAA';
-      ctx.fillText('Find the special item!', config.width / 2, 108);
-      ctx.globalAlpha = 1;
-    }
-
     renderHUD(ctx, this, false, true);
-
-    // Secret found flash overlay
     if (this.secretFoundFlash > 0 && this.bonusSecret) {
-      renderSecretFoundOverlay(ctx, this.bonusSecret.def.reward.name, Math.min(1, this.secretFoundFlash));
-    }
+      const reward = this.bonusSecret.def.reward;
+      renderSecretFoundOverlay(ctx, reward.name, levels[reward.unlocksLevelIdx].name, this.secretFoundFlash);
+    } else if (this.levelTime < 2) renderBonusHint(ctx, this.levelTime);
   }
 
   pause() {
@@ -885,7 +930,7 @@ export class Game {
       this.pauseFrom = this.state;
       this.state = 'paused';
     }
-    this.music?.tick(-1);
+    this.music?.stop();
     this.input.disable();
   }
   resume() { if (this.state === 'paused') this.state = this.pauseFrom || 'playing'; this.input.enable(); }
@@ -899,10 +944,13 @@ export class Game {
 
   getState() {
     return {
-      unlockedLevels: this.unlockedLevels,
+      building: this.building,
+      routes: this.routes.map(route => ({ ...route })),
+      // Preserve the legacy House fields for existing players.
+      unlockedLevels: this.routes[0].unlockedLevels,
       totalScore: this.totalScore,
       totalCatsDefeated: this.totalCatsDefeated,
-      selectedNode: this.selectedNode,
+      selectedNode: this.routes[0].selectedNode,
       unlockedWeapons: [...this.unlockedWeapons],
       secretLevelsUnlocked: [...this.secretLevelsUnlocked],
       difficulty: this.difficulty,
@@ -913,14 +961,20 @@ export class Game {
 
   setState(state) {
     if (state) {
-      this.unlockedLevels = state.unlockedLevels || 1;
       this.totalScore = state.totalScore || 0;
       this.totalCatsDefeated = state.totalCatsDefeated || 0;
       this.unlockedWeapons = [...(state.unlockedWeapons || ['pistol'])];
       this.secretLevelsUnlocked = [...(state.secretLevelsUnlocked || [])];
-      const selected = mapNodes[state.selectedNode];
-      this.selectedNode = selected && isNodeAccessible(selected, this.unlockedLevels, this.secretLevelsUnlocked)
-        ? selected.id : mapNodes.find(n => n.levelIdx === Math.min(17, this.unlockedLevels - 1))?.id || 0;
+      this.building = Number.isInteger(state.building) && destinations[state.building] ? state.building : 0;
+      this.routes = destinations.map((_, i) => {
+        const route = state.routes?.[i] ?? (i === 0 ? state : {});
+        const unlockedLevels = Number.isInteger(route.unlockedLevels)
+          ? Math.max(1, Math.min(mainCount + 1, route.unlockedLevels)) : 1;
+        const selected = mapNodes[route.selectedNode];
+        const selectedNode = selected && isNodeAccessible(selected, unlockedLevels, this.secretLevelsUnlocked, i * courseCount)
+          ? selected.id : mapNodes.find(n => n.levelIdx === Math.min(mainCount - 1, unlockedLevels - 1)).id;
+        return { unlockedLevels, selectedNode };
+      });
       this.home = createHome(state.home);
       this.autoFire = state.autoFire ?? (!DECK && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
       if (state.difficulty && config.difficulties[state.difficulty]) {

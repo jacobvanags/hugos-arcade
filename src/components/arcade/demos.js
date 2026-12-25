@@ -2,6 +2,8 @@ import { renderPlayer } from '../../games/cheese-run/rendering/player-renderer';
 import { renderLevel, renderPickups } from '../../games/cheese-run/rendering/level-renderer';
 import { renderTowers } from '../../games/tower-defense/rendering/tower-renderer';
 import { renderEnemies } from '../../games/tower-defense/rendering/enemy-renderer';
+import { ENEMY_TYPES } from '../../games/tower-defense/data/enemy-defs';
+import { TOWER_TYPES } from '../../games/tower-defense/data/tower-defs';
 
 // Attract sequences use the same sprites as the games without initialising
 // input, audio or save systems while the machines are idle.
@@ -28,6 +30,10 @@ function kitchenRun(ctx, t) {
   });
 }
 
+const convoy = ['scout', 'grunt', 'warper', 'tank', 'scout', 'splitter', 'sprinter'];
+const route = 'M-16 33H80V87H176';
+const defenders = [['blaster', 44, 65], ['laser', 117, 52]];
+
 function defend(ctx, t) {
   ctx.scale(3, 3);
   ctx.fillStyle = '#151638';
@@ -37,36 +43,45 @@ function defend(ctx, t) {
     ctx.fillStyle = i % 4 ? '#5865be' : '#cdeeff';
     ctx.fillRect(i * 89 % 160, i ** 3 % 119, .75, .75);
   }
-  const route = new Path2D('M-8 33H80V87H170');
-  ctx.strokeStyle = '#2277bc';
-  ctx.lineWidth = 22;
-  ctx.stroke(route);
-  ctx.strokeStyle = '#19315a';
-  ctx.lineWidth = 19;
-  ctx.stroke(route);
-  const enemies = Array.from({ length: 7 }, (_, i) => {
-    const d = (i * 34 + t * 42) % 238 - 10;
+  const lane = new Path2D(route);
+  for (const [width, color] of [[32, '#090d23'], [29, '#3876a6'], [27, '#10233e'], [22, '#223960']]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke(lane);
+  }
+  ctx.setLineDash([3, 9]);
+  ctx.lineDashOffset = -t * 16;
+  ctx.strokeStyle = '#5993b7';
+  ctx.lineWidth = 1;
+  ctx.stroke(lane);
+  ctx.setLineDash([]);
+  const enemies = convoy.map((type, i) => {
+    const d = (i * 36 + t * 42) % 252 - 19;
+    const { color, size, baseHp } = ENEMY_TYPES[type];
     return {
-      type: 'scout', color: '#ff496b', hp: 6, maxHp: 6, size: 7,
+      id: i, type, color, hp: baseHp, maxHp: baseHp, size,
       x: d < 80 ? d : Math.max(80, d - 54), y: Math.max(33, Math.min(87, d - 47)),
       angle: d > 80 && d < 134 ? Math.PI / 2 : 0,
     };
   });
-  const towers = [[45, 65], [117, 52]].map(([x, y], i) => {
+  const towers = defenders.map(([type, x, y], i) => {
     const target = enemies.reduce((a, b) => Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b);
-    const color = i ? '#fea658' : '#00e3ff';
+    const { color, size } = TOWER_TYPES[type];
     const age = (t + i * .26) % .52;
     if (age < .16) {
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(target.x, target.y);
       ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
       target.flashTimer = .1;
     }
     return {
-      type: 'blaster', x, y, size: 19, color, upgrades: [3, 1, 0], fireRate: .52,
+      type, x, y, size, color, upgrades: [3, 1, 0], fireRate: .52,
       angle: Math.atan2(target.y - y, target.x - x), lastShotAt: t - age,
     };
   });

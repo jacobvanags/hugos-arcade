@@ -30,7 +30,7 @@ export function createEnemy(entityDef) {
  * Updates all enemies: movement, AI, tile collision.
  * Returns array of new enemy projectiles.
  */
-export function updateEnemies(enemies, tiles, playerX, playerY, dt) {
+export function updateEnemies(enemies, tiles, playerX, playerY, dt, pet) {
   const ts = config.tileSize;
   const newProjectiles = [];
 
@@ -38,7 +38,10 @@ export function updateEnemies(enemies, tiles, playerX, playerY, dt) {
     const e = enemies[i];
     if (!e.alive) continue;
 
-    e.animTime += dt;
+    // Slow patrols without changing their stored speed, gravity or jump arc.
+    const inked = pet === 'octopus' && e.type !== 'boss' && Math.hypot(e.x - playerX, e.y - playerY) < 160;
+    const patrolDt = inked ? dt / 2 : dt;
+    e.animTime += patrolDt;
 
     // Gravity
     e.vy += config.player.gravity * dt;
@@ -58,7 +61,7 @@ export function updateEnemies(enemies, tiles, playerX, playerY, dt) {
 
     // Shooting (any enemy with shootInterval)
     if (e.shootInterval) {
-      e.shootTimer -= dt;
+      e.shootTimer -= patrolDt;
       if (e.shootTimer <= 0) {
         e.shootTimer = e.shootInterval;
         const dx = playerX - e.x;
@@ -84,7 +87,7 @@ export function updateEnemies(enemies, tiles, playerX, playerY, dt) {
     }
 
     // Move X
-    e.x += e.vx * dt;
+    e.x += e.vx * patrolDt;
     resolveEnemyX(e, tiles, ts);
 
     // Move Y

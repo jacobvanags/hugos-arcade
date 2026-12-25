@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { DECK } from '../../../shared/gamepad.js';
-import { getCurrentWeapon } from '../systems/player-system.js';
+import { dashDelay, getCurrentWeapon } from '../systems/player-system.js';
+import { modNames } from '../data/shop.js';
 import { box, button, contains, disc, label, touch, wedge } from './ui.js';
 
 const pauseButtons = { resume: [246, 303, 308, 52], auto: [246, 370, 148, 45], map: [406, 370, 148, 45] };
@@ -45,14 +46,14 @@ export function renderHUD(ctx, game, locked, bonus = false) {
   const { player: p, currentLevel: level, home, boss } = game;
   ctx.save();
   box(ctx, 10, 9, 703, 45, 15, ink);
-  for (let i = 0; i < p.maxHP; i++) heart(ctx, 32 + i * 24, 32, i < p.hp);
+  for (let i = 0; i < p.maxHP; i++) heart(ctx, 32 + i * (p.maxHP > 5 ? 22 : 24), 32, i < p.hp);
   wedge(ctx, 172, 31, .9);
   label(ctx, home.cheese, 190, 32, 17, '#ffe286', 'left');
   label(ctx, level.name, 362, 31, 16);
   label(ctx, p.score.toLocaleString() + ' pts', 571, 32, 15, '#ffdea1', 'right');
   label(ctx, 'DASH', 643, 24, 12, '#a6f5f5');
   box(ctx, 596, 36, 94, 6, 3, '#49405f');
-  const ratio = 1 - p.dashCooldown / config.player.dashCooldown;
+  const ratio = 1 - p.dashCooldown / dashDelay(p);
   if (ratio > 0) box(ctx, 596, 36, ratio * 94, 6, 3, p.dashCooldown ? '#609bad' : '#71ffea');
   if (!touch) {
     box(ctx, ...pauseRect, 14, ink);
@@ -64,7 +65,8 @@ export function renderHUD(ctx, game, locked, bonus = false) {
     ctx.save();
     if (p.y - game.camera.y > 505 && Math.abs(p.x - game.camera.x - 400) < 155) ctx.globalAlpha = .2;
     box(ctx, 277, 538, 246, 51, 17, ink);
-    label(ctx, `${weapon.name}${p.mod ? '  /  ' + p.mod : ''}`, 400, 554, 15, '#ffe6a4');
+    const mods = p.mods.length > 1 ? `${p.mods.length} mods` : modNames[p.mods[0]];
+    label(ctx, mods ? `${weapon.name} / ${mods}` : weapon.name, 400, 554, mods ? 13 : 15, '#ffe6a4');
     const mode = p.autoFire ? 'AUTO' : DECK ? 'X  SHOOT' : touch ? 'SHOOT' : 'Z  SHOOT';
     const swap = DECK ? 'Y  SWAP' : touch ? 'SWAP' : 'Q / E  SWAP';
     label(ctx, `${mode}${p.weapons.length > 1 ? '    •    ' + swap : ''}`,
@@ -105,12 +107,15 @@ export function renderPause(ctx, game) {
   ctx.save();
   card(ctx);
   label(ctx, 'Paused', 400, 185, 35, '#ffe087');
-  label(ctx, DECK ? 'D-pad / L  Move   •   A  Jump twice   •   B  Dash' :
-    touch ? 'Hold Jump for height. Tap again to double jump.' : 'A / D to move  •  Hold Space for height',
+  const { mods } = game.player;
+  const jumps = mods.includes('triple') ? 'Triple jump' : 'Jump twice';
+  label(ctx, DECK ? `D-pad / L  Move   •   A  ${jumps}   •   B  Dash` :
+    touch ? `Hold Jump for height. ${jumps} to go higher.` : 'A / D to move  •  Hold Space for height',
     400, 233, 15);
   label(ctx, DECK ? 'X  Shoot   •   Y  Swap   •   RB  Auto-fire' :
-    touch ? 'Kick off walls or dash through danger.' : 'Jump twice, kick off walls or dodge with C.',
+    touch ? 'Kick off walls or dash through danger.' : `${jumps}, kick off walls or dodge with C.`,
     400, 260, 15, '#cdcee8');
+  if (mods.length) label(ctx, mods.map(id => modNames[id]).join('  •  '), 400, 284, 14, '#8cf3cb');
   const m = game.input.getMouse();
   button(ctx, pauseButtons.resume, DECK ? 'A / Start   Resume' : touch ? 'Keep playing' : 'Resume   P', m, '#ffd976', 20);
   button(ctx, pauseButtons.auto, `${DECK ? 'RB  Auto' : 'Auto-fire'}: ${game.autoFire ? 'On' : 'Off'}`, m, game.autoFire ? '#81e8c5' : null);
@@ -135,7 +140,8 @@ export function renderLevelComplete(ctx, game) {
   ctx.rotate(.12 * Math.sin(game.totalTime * 3));
   wedge(ctx, 0, 0, 2.3);
   ctx.restore();
-  label(ctx, game.currentLevelIdx === 17 ? 'The vault is yours!' : 'Level complete!', 400, 207, 33, '#ffe087');
+  const finale = ['The vault is yours!', 'Mansion mastered!', 'Five-star finish!'][game.building];
+  label(ctx, game.currentLevelIdx - game.levelOffset === 17 ? finale : 'Level complete!', 400, 207, 33, '#ffe087');
   label(ctx, game.currentLevel.name, 400, 248, 19);
   label(ctx, `${game.player.score} points    •    +${game.runCheese} cheese`, 400, 289, 18, '#a0efd6');
   const unlock = config.weapons[game.lastWeaponUnlock];

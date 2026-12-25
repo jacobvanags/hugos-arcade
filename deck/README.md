@@ -24,6 +24,26 @@ and optionally `artwork/`. Only the AppImage is required to run. It is
 unsigned and is not published automatically. Keep the application ID,
 profile directory and renderer origin stable across updates.
 
+## Automatic game updates (launcher 2.2.0 and later)
+
+Push game changes to `main` after testing. Vercel runs `npm run build`
+and publishes both the browser app and `https://hugos-arcade.vercel.app/deck/v1/latest.json`.
+The latter points to a compressed, content-addressed Deck renderer, built
+with controller support. It does not contain saves, Electron or server code.
+
+At launch the packaged app checks this fixed HTTPS origin, without redirects.
+The web deployment is the trusted publisher; the SHA-256 digest checks
+download integrity, not publisher identity. Protect access to production.
+The launcher checks file names, size and entry points, then atomically
+replaces `deck-games-v1/games.bin` in userData. A check taking over 2.5 s
+finishes in the background for next launch. The game never changes mid-run.
+The current cached version works offline, with built-in games as a fallback.
+To roll back a game release, redeploy the previous working site revision.
+
+Keep the v1 feed compatible with this launcher. Changes to Electron, the
+native launcher or its security policy require a new AppImage. The first
+upgrade from 2.0/2.1 also requires replacing the AppImage once.
+
 ## Optional x86-64 Linux payload test
 
 ```sh

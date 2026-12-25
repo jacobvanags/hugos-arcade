@@ -19,6 +19,8 @@ export function checkpointFlags(level, boss) {
       if (tiles[floor - 2][col] === 1) continue;
       const x = (col + .5) * ts;
       if (x < spawn.x + 90) continue;
+      // A respawn on a conveyor, jet or laser is not safe even on solid tiles.
+      if (level.devices?.some(d => d.y === floor * ts && Math.abs(x - d.x) < (d.width / 2 || ts))) continue;
       flags.push({ x, y: floor * ts - config.player.height / 2, lit: false });
       break;
     }

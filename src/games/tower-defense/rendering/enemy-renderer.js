@@ -1,112 +1,228 @@
-/**
- * Renders enemies on the canvas — per-type alien sprites with health bars.
- */
 import { config } from '../config.js';
 import { ENEMY_TYPES } from '../data/enemy-defs.js';
-import { drawText, line, withContext } from '../../../shared/canvas-utils.js';
-import { drawBossUnit, halo } from './boss-renderer.js';
+import { circle, drawText, line, roundedRect, withContext } from '../../../shared/canvas-utils.js';
+import { arc, drawBossUnit, halo, metal, plate } from './boss-renderer.js';
 import { drawHullDamage, renderBossEffects } from './boss-effects.js';
+
+const ink = '#080e21';
+const steel = '#495977';
+const ice = '#e3faff';
+const tau = 2 * Math.PI;
+const sides = [-1, 1];
+
+// Local coordinates: 10 units from centre to armour, nose facing +X.
+// Keep the engine and visor readable even on the five-pixel swarm units.
+function jet(ctx, x, y, length, color) {
+  plate(ctx, [x, y - 2.4, x - length, y, x, y + 2.4], color, ink, .8);
+  line(ctx, x - length * .55, y, x, y, ice, 1.4);
+}
+
+function sensor(ctx, x, y, r, light) {
+  circle(ctx, x, y, r + 1, ink);
+  circle(ctx, x, y, r, light);
+  circle(ctx, x - .22 * r, y - .25 * r, .5 * r, '#ffffff');
+}
+
+function scout(ctx, color, t) {
+  jet(ctx, -6, 0, 9 + 2 * Math.sin(t * 23), '#36cfff');
+  for (const s of sides) {
+    plate(ctx, [-10, s * 10, -7, s * 2, 6, s * 2, -1, s * 7], color);
+    line(ctx, -8, s * 7.8, -4, s * 6.3, ice, 1.2);
+  }
+  plate(ctx, [-6, -4, 3, -5.5, 11, 0, 3, 5.5, -6, 4], metal(ctx, 6, '#efffcb', color, '#107a70'));
+  plate(ctx, [-5, -1, 1, -4, 6, 0, 1, 4, -5, 1], ink);
+  sensor(ctx, 2, 0, 2.4, '#73faff');
+}
+
+function grunt(ctx, color, t) {
+  for (const s of sides) {
+    const y = 3 + s * Math.sin(t * 13) * 2;
+    roundedRect(ctx, s * 8 - 2.5, y - 4, 5, 8, 2, steel, ink, 1.5);
+    line(ctx, s * 8, y - 2, s * 8, y + 1, color, 2.6);
+  }
+  roundedRect(ctx, -5, 3, 10, 6, 2, steel, ink, 1.6);
+  plate(ctx, [-8, -4, -4, -9, 4, -9, 8, -4, 7, 4, 0, 7, -7, 4],
+    metal(ctx, 9, '#ffd38f', color, '#8a3046'));
+  line(ctx, -4, -7, 3, -7, '#fff4ce', 1.4);
+  roundedRect(ctx, -6, -3, 12, 6.5, 2.5, ink);
+  for (const s of sides) line(ctx, s * 4.5, -.8, s * 1.4, .7, '#fff493', 2.1);
+}
+
+function tank(ctx, color, t) {
+  for (const s of sides) {
+    roundedRect(ctx, -9, 7 * s - 3.3, 18, 6.6, 2, steel, ink, 1.4);
+    for (let i = 0; i < 4; i++) {
+      const x = -8 + i * 4 + t * 19 % 4;
+      line(ctx, x, s * 6, x, s * 9, '#afbed2', 1.5);
+    }
+  }
+  plate(ctx, [-9, -4, 4, -6, 9, -3, 9, 3, 4, 6, -9, 4], metal(ctx, 6, '#ffb895', color, '#552843'));
+  line(ctx, 1, 0, 12, 0, ink, 5);
+  line(ctx, 1, 0, 11, 0, '#dbdceb', 2.4);
+  line(ctx, 10, -2, 10, 2, '#ff7c48', 2);
+  roundedRect(ctx, -6, -4.5, 9, 9, 2, ink, '#f3976c', 1);
+  sensor(ctx, -1.5, 0, 2.3, '#ff5636');
+}
+
+function swarm(ctx, color, t) {
+  const span = 8 + Math.sin(t * 27) * 2;
+  for (const s of sides) plate(ctx, [-8, span * s, -4, 0, 5, s * 2, 1, s * 8], ice, ink, 1.8);
+  plate(ctx, [-10, 0, 1, -6, 10, 0, 1, 6], color, ink, 2);
+  sensor(ctx, 3, 0, 2.3, '#ff7068');
+}
+
+function healer(ctx, color, t) {
+  for (const s of sides) {
+    const x = s * (8 + Math.sin(t * 5));
+    roundedRect(ctx, x - 2.5, -5, 5, 12, 2, color, ink, 1.5);
+    line(ctx, x, 4, x, 9, '#a0fff4', 1.7);
+  }
+  circle(ctx, 0, 0, 7.5, metal(ctx, 8, '#e1ffef', color, '#168b8e'), ink, 1.6);
+  circle(ctx, 0, 0, 5.8, '#104c56');
+  line(ctx, -4, 0, 4, 0, ice, 3.1);
+  line(ctx, 0, -4, 0, 4, ice, 3.1);
+  arc(ctx, 9, t * 2, 1.4, color, 1.6);
+}
+
+function shielded(ctx, color) {
+  plate(ctx, [-8, -6, 0, -9, 8, -6, 7, 4, 0, 10, -7, 4], metal(ctx, 9, ice, color, '#4348a4'));
+  plate(ctx, [-6, -4, 0, -6, 6, -4, 5, 3, 0, 7, -5, 3], '#213965', '#b3eeff', 1.3);
+  sensor(ctx, 0, 0, 3, '#5cfaff');
+}
+
+function cloaked(ctx, color, t) {
+  const ripple = 1.5 * Math.sin(t * 7);
+  plate(ctx, [-9, 8, -7, -4, 0, -10, 7, -4, 9, 8, 4, 5, ripple, 10, -4, 5], color);
+  plate(ctx, [-6, -1, 0, -5, 6, -1, 5, 4, 0, 6, -5, 4], ink);
+  for (const s of sides) line(ctx, s * 4, -.5, s * 1, 1, '#ffb9fa', 2);
+  line(ctx, -5, -4, 0, -8, '#e3ceff', 1.3);
+}
+
+function sprinter(ctx, color, t) {
+  for (const s of sides) {
+    jet(ctx, -5, s * 4, 9 + Math.sin(t * 27 + s) * 3, '#ff722e');
+    plate(ctx, [-9, s * 8, -4, 0, 9, 0, -2, s * 6], color);
+  }
+  plate(ctx, [-6, -2, 3, -4, 12, 0, 3, 4, -6, 2], ice);
+  line(ctx, -4, 0, 5, 0, ink, 2.7);
+  line(ctx, 0, 0, 4, 0, '#ff5434', 1.5);
+}
+
+function brute(ctx, color, t) {
+  const shell = metal(ctx, 9, '#ffc67c', color, '#562742');
+  plate(ctx, [-7, -5, -3, -9, 3, -9, 7, -5, 6, 7, 0, 10, -6, 7], shell);
+  for (const s of sides) {
+    const x = s * 8, y = 2 * s * Math.sin(t * 8);
+    roundedRect(ctx, x - 3.2, y - 5, 6.4, 12, 2.2, steel, ink, 1.5);
+    roundedRect(ctx, x - 3.8, y - 7, 7.6, 7, 2, shell, ink, 1.2);
+    line(ctx, x - 2.6, y - 5.5, x + 2.6, y - 5.5, '#ffb765', 1.5);
+    line(ctx, x - 2, y + 3, x + 2, y + 3, ink, 1.4);
+  }
+  roundedRect(ctx, -5, -5, 10, 8, 2, ink);
+  for (const s of sides) line(ctx, s * 4, -2, s * .8, -.7, '#ff7431', 2);
+  for (let i = -1; i <= 1; i++) line(ctx, i * 2, 4, i * 2, 6, '#ffd59a', 1);
+}
+
+function splitter(ctx, color, t) {
+  const spread = 4.1 + .75 * Math.sin(t * 6);
+  const shell = metal(ctx, 8, '#ffe1f4', color, '#a93678');
+  circle(ctx, 0, 0, 8, '#622857', ink, 2);
+  for (const s of sides) {
+    const x = s * spread;
+    roundedRect(ctx, x - 4.5, -8, 9, 16, 4.5, shell, ink, 1.6);
+    line(ctx, x - 2.5, -4.5, x + 1, -6, '#ffdae9', 1.4);
+    sensor(ctx, x, 0, 2.5, '#fff79f');
+  }
+  line(ctx, 0, -5, 0, 5, ink, 1.6);
+}
+
+function warper(ctx, color, t) {
+  circle(ctx, 0, 0, 6.5, '#3f2e77', ink, 2);
+  sensor(ctx, 0, 0, 3.5, color);
+  ctx.rotate(t * 3);
+  for (let i = 0; i < 3; i++) {
+    ctx.rotate(tau / 3);
+    arc(ctx, 9, 0, 1.5, ink, 5);
+    arc(ctx, 9, 0, 1.5, color, 2.8);
+    circle(ctx, 9, 0, 1.6, ice);
+  }
+}
+
+function horde(ctx, color, t) {
+  const reach = 10 + Math.sin(t * 18) * 2;
+  for (const s of sides) {
+    plate(ctx, [-6, s * 3, -10, s * reach, 5, s * 8, 9, s * 4], color, ink, 2);
+  }
+  circle(ctx, 0, 0, 6.5, color, ink, 2);
+  circle(ctx, 2, 0, 4, ink);
+  circle(ctx, 3, 0, 2.3, ice);
+}
+
+const drones = { scout, grunt, tank, swarm, healer, shielded, cloaked, sprinter, brute, splitter, warper, horde };
+const directional = new Set(['scout', 'tank', 'swarm', 'sprinter', 'horde']);
+
+function drawDrone(ctx, e, t, paint) {
+  const phase = t + (e.id ?? 0) * .37;
+  const color = e.flashTimer > 0 ? '#fff' : e.color;
+  withContext(ctx, () => {
+    const scale = e.size / 10;
+    ctx.scale(scale, scale);
+    ctx.translate(0, .8 * Math.sin(phase * 5));
+    if (directional.has(e.type)) ctx.rotate(e.angle ?? 0);
+    paint(ctx, color, phase);
+  });
+}
+
+function drawUnit(ctx, e, t) {
+  ctx.translate(e.x, e.y);
+  ctx.lineJoin = 'round';
+  if (e.cloaked && !e.revealed) ctx.globalAlpha *= e.isBoss ? .55 : .32;
+  if (e.healRadius) {
+    const pulse = .5 + .5 * Math.sin(t * 4);
+    circle(ctx, 0, 0, e.healRadius, null, e.color + '50', 1);
+    arc(ctx, e.healRadius, t, .55, e.color + '93', 1.5);
+    arc(ctx, e.healRadius, t + Math.PI, .55, e.color + '93', 1 + pulse);
+  }
+  if (e.isBoss && !e.burrowed) {
+    withContext(ctx, () => {
+      ctx.globalAlpha *= .45;
+      halo(ctx, 0, 0, e.size * (1.7 + .1 * Math.sin(t * 4)), e.color);
+    });
+  }
+  const paint = drones[e.type];
+  if (paint) drawDrone(ctx, e, t, paint);
+  else drawBossUnit(ctx, e, t);
+  drawHullDamage(ctx, e, t);
+  if (e.shieldHp > 0 && e.maxShieldHp > 0) {
+    const r = e.size + (e.isBoss ? 4 : 2);
+    const color = e.isBoss ? '#ff86d5' : '#62eaff';
+    circle(ctx, 0, 0, r, color + '18', '#132448', 3.8);
+    arc(ctx, r, -Math.PI / 2, tau * e.shieldHp / e.maxShieldHp, color, 2.2);
+  }
+  if (e.slowDuration > 0 && !e.burrowed) circle(ctx, 0, 0, e.size + 3, null, '#69f4ffbb', 1.2);
+}
 
 export function renderEnemies(ctx, gs) {
   const time = gs.gameTime ?? 0;
   renderBossEffects(ctx, gs);
-  for (const enemy of gs.enemies) {
-    if (enemy.hp <= 0) continue;
-
-    withContext(ctx, () => {
-      ctx.translate(enemy.x, enemy.y);
-
-      // Cloaked enemies are semi-transparent unless revealed by a detector tower
-      if (enemy.cloaked && !enemy.revealed) {
-        ctx.globalAlpha = 0.15;
-      }
-
-      // Flash white when hit
-      const flashActive = enemy.flashTimer > 0;
-
-      // Slow tint
-      const isSlowed = enemy.slowDuration > 0;
-
-      if (enemy.isBoss && !enemy.burrowed) {
-        withContext(ctx, () => {
-          ctx.globalAlpha *= 0.45;
-          halo(ctx, 0, 0, enemy.size * (1.7 + 0.1 * Math.sin(time * 4)), enemy.color);
-        });
-      }
-
-      // Draw based on type
-      switch (enemy.type) {
-        case 'scout': drawScout(ctx, enemy, flashActive); break;
-        case 'grunt': drawGrunt(ctx, enemy, flashActive); break;
-        case 'tank': drawTank(ctx, enemy, flashActive); break;
-        case 'swarm': drawSwarm(ctx, enemy, flashActive); break;
-        case 'healer': drawHealer(ctx, enemy, flashActive); break;
-        case 'shielded': drawShielded(ctx, enemy, flashActive); break;
-        case 'cloaked': drawCloaked(ctx, enemy, flashActive); break;
-        case 'sprinter': drawSprinter(ctx, enemy, flashActive); break;
-        case 'brute': drawBrute(ctx, enemy, flashActive); break;
-        case 'splitter': drawSplitter(ctx, enemy, flashActive); break;
-        case 'warper': drawWarper(ctx, enemy, flashActive); break;
-        case 'horde': drawHorde(ctx, enemy, flashActive); break;
-        case 'boss': drawBoss(ctx, enemy, flashActive); break;
-        case 'veia': drawVeia(ctx, enemy, flashActive); break;
-        case 'titan': drawTitan(ctx, enemy, flashActive); break;
-        case 'phantom': drawPhantom(ctx, enemy, flashActive); break;
-        case 'broodmother': drawBroodmother(ctx, enemy, flashActive); break;
-        case 'fighter':
-        case 'generator':
-        case 'plating':
-        case 'drive':
-        case 'carrier':
-        case 'worm':
-        case 'hacker':
-        case 'aegis':
-        case 'fortress': drawBossUnit(ctx, enemy, time); break;
-        default: drawDefault(ctx, enemy, flashActive);
-      }
-      drawHullDamage(ctx, enemy, time);
-
-      // Slow indicator
-      if (isSlowed && !enemy.burrowed) {
-        ctx.globalAlpha = 0.5;
-        ctx.strokeStyle = '#00ccff';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(0, 0, enemy.size + 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-    });
-
-    // Health bar (drawn above enemy, not rotated)
-    if (enemy.isBoss) {
-      drawBossBar(ctx, enemy);
-    } else if (enemy.hp < enemy.maxHp || enemy.parentId || enemy.shieldHp < enemy.maxShieldHp) {
-      const barW = enemy.size * 2;
-      const barH = 3;
-      const barX = enemy.x - barW / 2;
-      const barY = enemy.y - enemy.size - 8;
-      const hpPct = enemy.hp / enemy.maxHp;
-
-      // Background
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-
-      // HP fill
-      ctx.fillStyle = enemy.parentId ? enemy.color :
-        hpPct > 0.5 ? '#44ff44' : hpPct > 0.25 ? '#ffaa00' : '#ff4444';
-      ctx.fillRect(barX, barY, barW * hpPct, barH);
-
-      // Shield bar (above health)
-      if (enemy.shieldHp > 0 && enemy.maxShieldHp > 0) {
-        const shieldPct = enemy.shieldHp / enemy.maxShieldHp;
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(barX - 1, barY - 6, barW + 2, barH + 2);
-        ctx.fillStyle = '#4488ff';
-        ctx.fillRect(barX, barY - 5, barW * shieldPct, barH);
+  for (const e of gs.enemies) {
+    if (e.hp <= 0) continue;
+    withContext(ctx, () => drawUnit(ctx, e, time));
+    if (e.isBoss) drawBossBar(ctx, e);
+    else if (e.hp < e.maxHp || e.parentId || e.shieldHp < e.maxShieldHp) {
+      const w = e.size * 2, x = e.x - e.size, y = e.y - e.size - 8;
+      const hp = e.hp / e.maxHp;
+      ctx.fillStyle = '#070b1ad9';
+      ctx.fillRect(x - 1, y - 1, w + 2, 5);
+      ctx.fillStyle = e.parentId ? e.color : hp > .5 ? '#60f991' : hp > .25 ? '#ffb13d' : '#ff5353';
+      ctx.fillRect(x, y, w * hp, 3);
+      if (e.shieldHp > 0 && e.maxShieldHp > 0) {
+        ctx.fillStyle = '#070b1ad9';
+        ctx.fillRect(x - 1, y - 6, w + 2, 5);
+        ctx.fillStyle = '#62c3ff';
+        ctx.fillRect(x, y - 5, w * e.shieldHp / e.maxShieldHp, 3);
       }
     }
-
   }
 }
 
@@ -142,347 +258,4 @@ function drawBossBar(ctx, e) {
       ctx.fillRect(x, y - 3, width * (shield ? shield.hp / shield.maxHp : e.shieldHp / e.maxShieldHp), 2);
     }
   });
-}
-
-// --- Per-type drawing functions ---
-
-function drawScout(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.moveTo(0, -s);
-  ctx.lineTo(-s * 0.7, s * 0.6);
-  ctx.lineTo(s * 0.7, s * 0.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.1, 2, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawGrunt(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.arc(-3, -2, 2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(3, -2, 2, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawTank(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.moveTo(-s, -s * 0.7);
-  ctx.lineTo(s, -s * 0.7);
-  ctx.lineTo(s, s * 0.7);
-  ctx.lineTo(-s, s * 0.7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = flash ? '#ddd' : '#553333';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-s + 3, 0);
-  ctx.lineTo(s - 3, 0);
-  ctx.stroke();
-}
-
-function drawSwarm(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.moveTo(0, -s);
-  ctx.lineTo(s, 0);
-  ctx.lineTo(0, s);
-  ctx.lineTo(-s, 0);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawHealer(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(-s * 0.2, -s * 0.6, s * 0.4, s * 1.2);
-  ctx.fillRect(-s * 0.6, -s * 0.2, s * 1.2, s * 0.4);
-  if (enemy.healRadius) {
-    ctx.strokeStyle = 'rgba(68,255,136,0.15)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, enemy.healRadius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawShielded(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.8, 0, Math.PI * 2);
-  ctx.fill();
-  if (enemy.shieldHp > 0) {
-    const shieldPct = enemy.shieldHp / enemy.maxShieldHp;
-    ctx.strokeStyle = `rgba(68,136,255,${0.3 + shieldPct * 0.5})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, s + 2, 0, Math.PI * 2 * shieldPct);
-    ctx.stroke();
-  }
-}
-
-function drawCloaked(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.2, s * 0.7, Math.PI, 0);
-  ctx.lineTo(s * 0.7, s * 0.6);
-  ctx.quadraticCurveTo(s * 0.35, s * 0.3, 0, s * 0.6);
-  ctx.quadraticCurveTo(-s * 0.35, s * 0.3, -s * 0.7, s * 0.6);
-  ctx.closePath();
-  ctx.fill();
-}
-
-// --- NEW REGULAR ENEMIES ---
-
-function drawSprinter(ctx, enemy, flash) {
-  // Lightning bolt shape — very fast
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.moveTo(0, -s * 1.1);
-  ctx.lineTo(s * 0.5, -s * 0.2);
-  ctx.lineTo(s * 0.2, -s * 0.2);
-  ctx.lineTo(s * 0.4, s * 0.8);
-  ctx.lineTo(-s * 0.1, 0);
-  ctx.lineTo(-s * 0.3, 0);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawBrute(ctx, enemy, flash) {
-  // Big armored hexagon
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
-    const px = Math.cos(a) * s;
-    const py = Math.sin(a) * s;
-    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
-  // Armor cross-hatch
-  ctx.strokeStyle = flash ? '#ddd' : '#664422';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.5, -s * 0.3);
-  ctx.lineTo(s * 0.5, s * 0.3);
-  ctx.moveTo(s * 0.5, -s * 0.3);
-  ctx.lineTo(-s * 0.5, s * 0.3);
-  ctx.stroke();
-}
-
-function drawSplitter(ctx, enemy, flash) {
-  // Cell shape with division lines
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = flash ? '#ddd' : '#cc3388';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -s); ctx.lineTo(0, s);
-  ctx.moveTo(-s * 0.7, -s * 0.7); ctx.lineTo(s * 0.7, s * 0.7);
-  ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawWarper(ctx, enemy, flash) {
-  // Phasing ring shape
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = flash ? '#ddd' : '#44aaff';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([4, 3]);
-  ctx.beginPath();
-  ctx.arc(0, 0, s, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(0, 0, 2, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawHorde(ctx, enemy, flash) {
-  // Tiny circle
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// --- BOSS TYPES ---
-
-function drawBoss(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.7, 0, Math.PI * 2);
-  ctx.fill();
-  const spikes = 6;
-  for (let i = 0; i < spikes; i++) {
-    const angle = (i / spikes) * Math.PI * 2;
-    const innerR = s * 0.7;
-    const outerR = s;
-    ctx.fillStyle = flash ? '#ddd' : '#cc2222';
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle - 0.2) * innerR, Math.sin(angle - 0.2) * innerR);
-    ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
-    ctx.lineTo(Math.cos(angle + 0.2) * innerR, Math.sin(angle + 0.2) * innerR);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.15, s * 0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.15, s * 0.1, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawVeia(ctx, enemy, flash) {
-  const s = enemy.size;
-  // Heal aura
-  if (enemy.healRadius) {
-    ctx.strokeStyle = 'rgba(255,0,102,0.12)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, enemy.healRadius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  // Shield ring
-  if (enemy.shieldHp > 0 && enemy.maxShieldHp > 0) {
-    const pct = enemy.shieldHp / enemy.maxShieldHp;
-    ctx.strokeStyle = `rgba(255,100,200,${0.3 + pct * 0.5})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, s + 4, 0, Math.PI * 2 * pct);
-    ctx.stroke();
-  }
-  // Main body
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.75, 0, Math.PI * 2);
-  ctx.fill();
-  // Crown spikes (8)
-  const spikes = 8;
-  for (let i = 0; i < spikes; i++) {
-    const angle = (i / spikes) * Math.PI * 2;
-    const innerR = s * 0.75;
-    const outerR = s * 1.1;
-    ctx.fillStyle = flash ? '#eee' : '#cc0044';
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle - 0.15) * innerR, Math.sin(angle - 0.15) * innerR);
-    ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
-    ctx.lineTo(Math.cos(angle + 0.15) * innerR, Math.sin(angle + 0.15) * innerR);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Two menacing eyes
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(-s * 0.2, -s * 0.15, s * 0.18, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(s * 0.2, -s * 0.15, s * 0.18, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#220000';
-  ctx.beginPath(); ctx.arc(-s * 0.2, -s * 0.15, s * 0.09, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(s * 0.2, -s * 0.15, s * 0.09, 0, Math.PI * 2); ctx.fill();
-  // Mouth
-  ctx.strokeStyle = '#220000';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-s * 0.25, s * 0.15);
-  ctx.quadraticCurveTo(0, s * 0.35, s * 0.25, s * 0.15);
-  ctx.stroke();
-}
-
-function drawTitan(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.fillRect(-s, -s * 0.8, s * 2, s * 1.6);
-  ctx.fillStyle = flash ? '#eee' : '#774422';
-  ctx.fillRect(-s + 2, -s * 0.8, s * 2 - 4, 4);
-  ctx.fillRect(-s + 2, s * 0.8 - 4, s * 2 - 4, 4);
-  ctx.fillRect(-s + 2, -2, s * 2 - 4, 4);
-  ctx.fillStyle = '#ff6600';
-  ctx.fillRect(-s * 0.4, -s * 0.35, s * 0.8, s * 0.2);
-}
-
-function drawPhantom(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.globalAlpha = Math.max(ctx.globalAlpha, 0.5);
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.2, s * 0.8, Math.PI, 0);
-  ctx.lineTo(s * 0.8, s * 0.4);
-  ctx.quadraticCurveTo(s * 0.5, s * 0.1, s * 0.3, s * 0.5);
-  ctx.quadraticCurveTo(0, s * 0.2, -s * 0.3, s * 0.5);
-  ctx.quadraticCurveTo(-s * 0.5, s * 0.1, -s * 0.8, s * 0.4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#ff88ff';
-  ctx.beginPath(); ctx.arc(-s * 0.25, -s * 0.2, s * 0.12, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(s * 0.25, -s * 0.2, s * 0.12, 0, Math.PI * 2); ctx.fill();
-}
-
-function drawBroodmother(ctx, enemy, flash) {
-  const s = enemy.size;
-  ctx.fillStyle = flash ? '#fff' : enemy.color;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, s * 0.9, s * 0.7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = flash ? '#eee' : '#66cc66';
-  const sacs = 5;
-  for (let i = 0; i < sacs; i++) {
-    const a = (i / sacs) * Math.PI * 2;
-    const r = s * 0.7;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, s * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#ff0000';
-  ctx.beginPath(); ctx.arc(0, -s * 0.15, s * 0.15, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#000';
-  ctx.beginPath(); ctx.arc(0, -s * 0.15, s * 0.07, 0, Math.PI * 2); ctx.fill();
-}
-
-function drawDefault(ctx, enemy, flash) {
-  ctx.fillStyle = flash ? '#fff' : (enemy.color || '#ff8844');
-  ctx.beginPath();
-  ctx.arc(0, 0, enemy.size, 0, Math.PI * 2);
-  ctx.fill();
 }

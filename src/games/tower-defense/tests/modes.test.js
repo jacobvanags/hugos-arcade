@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../index.js';
 import { ALL_MAPS } from '../ui/map-select.js';
 import { ARENA_BOSSES, ENDLESS_KEY, REGIONS, STORY_KEY, missionFor, unlockedRegions } from '../data/missions.js';
+import { SKILLS, SKILL_KEY, loadTree } from '../data/skills.js';
 import { ENEMY_TYPES } from '../data/enemy-defs.js';
 import { WAVES } from '../data/wave-defs.js';
 import { isWaterAt, terrainFor } from '../data/terrain.js';
@@ -83,6 +84,130 @@ function setup(t) {
 }
 
 const station = ALL_MAPS[0];
+
+test('skills cost points, require both fork nodes, and can be refunded without losing stars', t => {
+  const { game, progress, choose } = setup(t);
+  choose('skills');
+  assert.equal(game.gs.tree.points, 1);
+  choose('skill:funds');
+  choose('unlock');
+  assert.equal(game.gs.tree.points, 0);
+  assert.ok(!game.gs.buttons.some(b => b.action === 'unlock'));
+  choose('back');
+  choose('story');
+  choose('launch');
+  assert.equal(game.gs.cash, 1000);
+  finishRun(game);
+  assert.equal(game.gs.pointsEarned, 3);
+  game.restart();
+  finishRun(game);
+  assert.equal(game.gs.pointsEarned, 0);
+  game.leaveMission();
+  choose('region:0');
+  choose('skills');
+  assert.equal(game.gs.tree.points, 3);
+  choose('skill:bonus');
+  choose('unlock');
+  choose('skill:rush');
+  assert.ok(!game.gs.buttons.some(b => b.action === 'unlock'));
+  choose('back');
+  assert.equal(game.gs.chapter, 0);
+  progress[STORY_KEY].stars[REGIONS[1].map] = 3;
+  progress[STORY_KEY].stars[REGIONS[2].map] = 3;
+  choose('skills');
+  choose('skill:salvage');
+  assert.ok(!game.gs.buttons.some(b => b.action === 'unlock'));
+  choose('skill:rush');
+  choose('unlock');
+  choose('skill:salvage');
+  choose('unlock');
+  assert.equal(game.gs.tree.points, 2);
+  choose('resetSkills');
+  choose('back');
+  assert.equal(game.gs.tree.owned.length, 4);
+  choose('resetSkills');
+  choose('refund');
+  assert.deepEqual(loadTree(game.api.progress), { total: 10, points: 10, owned: [] });
+});
+
+function fullTree(progress) {
+  progress[STORY_KEY] = { stars: Object.fromEntries(REGIONS.map(({ map }) => [map, 3])) };
+  progress[SKILL_KEY] = { owned: SKILLS.map(skill => skill.id) };
+}
+
+test('Classic saves keep their skills across resets; challenges and workshop modes stay unmodified', t => {
+  const { game, progress } = setup(t);
+  fullTree(progress);
+  assert.equal(loadTree(game.api.progress).points, 0);
+  for (const mode of ['test', 'custom', 'sandbox']) {
+    game.startGame(toMapDef({ ...newMap(), points: EXAMPLE }), null, 'medium', null, mode);
+    assert.deepEqual(game.gs.skills, {});
+  }
+  game.startGame(station, null, 'hard', 'half-cash');
+  assert.deepEqual(game.gs.skills, {});
+  game.startGame(station);
+  const gs = game.gs;
+  gs.cash -= 50;
+  gs.lives -= 2;
+  gs.currentWave = 1;
+  game.saveActiveGame();
+  progress[SKILL_KEY].owned = [];
+  game.startGame(station, progress['_save_' + station.id]);
+  assert.equal(game.gs.skills.funds, true);
+  assert.equal(game.gs.cash, gs.cash);
+  assert.equal(game.gs.lives, gs.lives);
+  game.saveActiveGame();
+  assert.equal(progress['_save_' + station.id].cleared, false);
+  game.restart();
+  assert.deepEqual(game.gs.skills, {});
+  assert.equal(game.gs.cash, gs.cash - 50);
+  assert.equal(game.gs.lives, gs.lives - 3);
+});
+
+test('skills modify combat and payouts once, with fresh shields each wave and lethal boss escapes', t => {
+  const { game, progress } = setup(t);
+  fullTree(progress);
+  game.startGame(station, null, 'medium', null, 'quick');
+  const gs = game.gs;
+  assert.equal(gs.lives, 45);
+  assert.equal(gs.cash, 1000);
+  const tower = game.towerSystem.placeTower(gs, 'blaster', 3, 2);
+  tower.abilityCooldown = 10;
+  game.towerSystem.update(1, gs);
+  game.towerSystem.applyBuffs(gs);
+  assert.equal(tower.effectiveDamage, Math.round(tower.damage * 108) / 100);
+  assert.equal(tower.effectiveRange, Math.round(tower.range * 110) / 100);
+  assert.equal(tower.abilityCooldown, 8.8);
+  assert.equal(game.waveSystem.sendEarly(gs), 25 * 7);
+  const spawn = type => game.enemySystem.spawnEnemy(gs, type, 0, 0);
+  const enemy = spawn('grunt');
+  game.enemySystem.update(0.1, gs);
+  assert.ok(Math.abs(enemy.pathDistance - enemy.speed * 0.092) < 1e-6);
+  gs.enemiesKilled = 9;
+  const before = gs.cash;
+  game.enemySystem.damageEnemy(enemy, enemy.hp * 0.9, gs, 999);
+  assert.equal(enemy.hp, 0);
+  assert.equal(gs.cash - before, Math.floor(enemy.reward * gs.cashMultiplier) + 30);
+  function leak(e) {
+    e.pathDistance = e.pathLength;
+    game.enemySystem.update(0.1, gs);
+  }
+  leak(spawn('grunt'));
+  assert.equal(gs.lives, 45);
+  assert.equal(gs.shieldReady, false);
+  leak(spawn('grunt'));
+  assert.ok(gs.lives < 45);
+  const cash = gs.cash;
+  game.waveSystem.completeWave(gs);
+  assert.equal(gs.cash - cash, Math.floor(95 * gs.cashMultiplier) + 20);
+  assert.equal(gs.shieldReady, true);
+  const boss = spawn('carrier');
+  boss.hp = 120;
+  game.enemySystem.damageEnemy(boss, 100, gs, 999);
+  assert.ok(Math.abs(boss.hp - 5) < 1e-6);
+  leak(boss);
+  assert.equal(gs.lives, 0);
+});
 
 test('classic stays on its 80-wave table; other modes never consume its resume data', t => {
   const { game, choose, tap, initial, progress, unlocks } = setup(t);

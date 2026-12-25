@@ -29,6 +29,14 @@ const encounters = [
   },
 ];
 
+// Keep each boss's opening tell, then mix in a move from another fight
+// as the second and third phases open.
+const guestMoves = [
+  null,
+  ['knives', 'quills', 'jars', 'roots', 'bloom', 'dive'],
+  ['peas', 'pan', 'jets', 'roll', 'laser', 'slam'],
+];
+
 const tells = {
   pan: 'PAN TOSS', slam: 'BELLY SLAM', oil: 'HOT OIL',
   roll: 'BARREL ROLL', jars: 'JAR DROP', peas: 'BOUNCING PEAS',
@@ -156,7 +164,9 @@ function warn(game, b) {
   const p = game.player;
   const level = game.currentLevel;
   const pattern = encounters[b.world].moves[b.phase - 1];
-  b.move = pattern[b.turn++ % pattern.length];
+  const guest = guestMoves[level.building]?.[b.world];
+  const turn = b.turn++ % pattern.length;
+  b.move = guest && b.phase > 1 && turn === 0 ? guest : pattern[turn];
   b.tell = tells[b.move];
   b.facing = Math.sign(p.x - b.x) || b.facing;
   b.startX = b.x;
@@ -290,7 +300,7 @@ function fly(game, b, t) {
   burst(b, b.x, b.floor, 1.2);
   game.sound('slam');
   game.shake(leap ? 6 : 4);
-  if (move === 'slam' && b.toaster.cooldown <= 0 && Math.abs(b.x - b.toaster.x) < 52 &&
+  if (move === 'slam' && b.toaster && b.toaster.cooldown <= 0 && Math.abs(b.x - b.toaster.x) < 52 &&
       Math.abs(b.floor - b.toaster.y) < 28) {
     stun(game, b);
     return;

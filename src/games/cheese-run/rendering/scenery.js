@@ -364,12 +364,201 @@ function warehouse(ctx, near) {
   wash(ctx, 332, 268, '#20173400', '#1a152cda');
 }
 
+function chandelier(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  line(ctx, 0, -y, 0, 28, '#b57c51', 4);
+  shape(ctx, 'M-51 0 Q-47 42 0 17 Q47 42 51 0 M-27 -9 Q-25 20 0 11 Q25 20 27 -9', null, '#da995d', 5);
+  for (const dx of [-51, -27, 0, 27, 51]) {
+    const dy = Math.abs(dx) === 51 ? 0 : -10;
+    box(ctx, dx - 4, dy - 12, 8, 16, '#f2c089', 2);
+    glow(ctx, dx, dy - 18, 34, '#ffaf5588');
+    oval(ctx, dx, dy - 18, 4, 7, '#fff3b5');
+    oval(ctx, dx * .75, 34 - Math.abs(dx) * .16, 3, 8, '#ffcc92');
+  }
+  ctx.restore();
+}
+
+function mansion(ctx, near, room) {
+  const wall = ['#69335b', '#63343e', '#235653', '#303355', '#833357', '#54374c'][room];
+  if (!near) {
+    wash(ctx, 0, H, '#231835', wall);
+    for (let x = 0; x < W; x += 24) box(ctx, x, 0, 7, H, '#ffbe9709');
+    for (let x = 160; x < W; x += 320) {
+      ctx.save();
+      ctx.translate(x, 94);
+      const arch = 'M-100 282 V98 A100 100 0 0 1 100 98 V282Z';
+      shape(ctx, arch, '#241935', '#995a55', 16);
+      shape(ctx, arch, null, '#d49b68', 3);
+      if (room === 1) {
+        for (let row = 0; row < 4; row++) {
+          const y = 105 + row * 54;
+          for (let j = -7; j < 7; j++) {
+            const h = 27 + ((j + 9) * 17 + row * 5) % 22;
+            box(ctx, j * 13, y - h, 12, h, ['#804553', '#835043', '#395165', '#43685c'][(j + 9 + row) % 4], 2);
+            box(ctx, j * 13, y - 9, 12, 3, '#d7a87099');
+          }
+          box(ctx, -99, y, 198, 6, '#965950');
+        }
+      } else if (room === 5) {
+        oval(ctx, 0, 115, 90, 90, '#b47b56', '#5e3544', 7);
+        oval(ctx, 0, 115, 75, 75, '#e7b976', '#5e3544', 4);
+        ctx.translate(0, 115);
+        for (let i = 0; i < 12; i++) {
+          line(ctx, 0, -64, 0, -55, '#583343', 5);
+          ctx.rotate(Math.PI / 6);
+        }
+        shape(ctx, 'M-27 -23 L0 0 L28 -40', null, '#583343', 7);
+        oval(ctx, 0, 0, 9, 9, '#853c44');
+      } else {
+        const sky = ctx.createLinearGradient(0, 0, 0, 275);
+        sky.addColorStop(0, room === 3 ? '#151e37' : '#384488');
+        sky.addColorStop(1, room === 2 ? '#75ccaf' : room === 3 ? '#31596c' : '#c382a3');
+        shape(ctx, arch, sky);
+        if (room !== 3) {
+          if (x === 160) {
+            glow(ctx, 41, 73, 68, '#ffefcb55');
+            oval(ctx, 41, 73, 25, 25, '#ffe4be');
+          }
+          for (let j = 0; j < 11; j++) glint(ctx, j * 59 % 134 - 66, 45 + (j * 29) % 115, 2, '#ffefd2');
+        }
+        shape(ctx, 'M-100 265 V172 L-68 197 L-40 168 L-33 182 L-12 157 L9 196 L34 169 L48 191 L76 166 L100 186 V282 H-100Z', '#34285988');
+        for (const dx of [-48, 0, 48]) line(ctx, dx, dx ? 15 : 2, dx, 280, '#402444', 6);
+        for (const y of [97, 184]) line(ctx, -100, y, 100, y, '#402444', 6);
+      }
+      ctx.restore();
+    }
+    return;
+  }
+  for (let x = 80; x < W; x += 320) {
+    box(ctx, x - 21, 48, 42, H, '#301b36', 4, '#a5655a', 3);
+    for (let j = -1; j <= 1; j++) box(ctx, x + j * 10 - 2, 116, 5, 266, '#a665634a', 2);
+    for (const y of [92, 107, 362, 378]) box(ctx, x - 29, y, 58, 11, '#a66658', 3, '#351f35', 3);
+    if (room === 2) {
+      for (let i = 0; i < 13; i++) {
+        const dir = i % 2 ? -1 : 1;
+        oval(ctx, x + dir * 23, 123 + i * 19, 14, 36, '#397660', '#193c40', 3, dir * .9);
+        if (i % 3 === 1) oval(ctx, x, 123 + i * 19, 10, 9, '#b86579');
+      }
+    } else if (room === 0 || room === 4) {
+      ctx.save();
+      ctx.translate(x, 0);
+      shape(ctx, 'M-80 0 H80 Q69 159 23 214 L52 360 Q0 384 -50 360 L-24 214 Q-68 160 -80 0Z', room === 4 ? '#73215b' : '#84234d', '#401931', 5);
+      shape(ctx, 'M-40 0 Q-34 130 -7 215 L-19 352 M34 0 Q32 122 8 215 L18 350', null, '#b44158', 7);
+      box(ctx, -26, 208, 52, 11, '#d49256', 4);
+      ctx.restore();
+    }
+    if (room === 3) lamp(ctx, x, 149, false);
+    else chandelier(ctx, x + 160, 104 + (room === 4 ? 34 : 0));
+  }
+  wash(ctx, 274, 326, '#1e122c00', '#17152aff');
+}
+
+function hotel(ctx, near, room) {
+  if (!near) {
+    const sky = ['#505494', '#98507b', '#379ac0', '#465e89', '#42276e', '#183568'][room];
+    wash(ctx, 0, H, sky, room === 2 ? '#b8f8ec' : '#fc9b85');
+    glow(ctx, 628, 162, 125, '#ffe2b455');
+    oval(ctx, 628, 162, 53, 53, '#ffd995');
+    for (let i = 0; i < 24; i++) {
+      const x = i * 40, y = 187 + i * 79 % 118;
+      box(ctx, x, y, 40, 300, '#33386485');
+      box(ctx, x + 6, y - 13, 28, 14, '#33386485');
+      for (let j = 0; j < 15; j++) {
+        if ((i + j * 3) % 5 < 3) box(ctx, x + 6 + j % 3 * 11, y + 12 + Math.floor(j / 3) * 19, 5, 9, '#ffd3a0a1');
+      }
+    }
+    for (let x = 0; x < W; x += 160) {
+      box(ctx, x, 0, 8, 400, '#183450');
+      line(ctx, x + 18, 262, x + 108, 85, '#ffffff0e', 17);
+      line(ctx, x + 40, 266, x + 121, 105, '#ffffff0e', 6);
+    }
+    box(ctx, 0, 345, W, 255, '#1f3453');
+    box(ctx, 0, 345, W, 5, '#dc9965');
+    return;
+  }
+  const brass = '#dfab69', dark = '#132540';
+  for (let x = 120; x < W; x += 480) {
+    if (room === 0 || room === 5) {
+      // Brass lift with a fan-shaped floor indicator.
+      box(ctx, x - 107, 0, 214, 410, '#1b4354', 0, dark, 8);
+      for (const dx of [-96, -87, 87, 96]) box(ctx, x + dx, 0, 3, 400, brass);
+      oval(ctx, x, 157, 52, 52, dark, brass, 5);
+      for (let i = -3; i <= 3; i++) {
+        const angle = i * .44;
+        line(ctx, x + Math.sin(angle) * 36, 157 - Math.cos(angle) * 36,
+          x + Math.sin(angle) * 42, 157 - Math.cos(angle) * 42, brass, 3);
+      }
+      line(ctx, x, 157, x + 23, 133, '#ff9563', 4);
+      box(ctx, x - 78, 156, 156, 251, '#264661', 3, brass, 6);
+      for (const dir of [-1, 1]) {
+        box(ctx, x + dir * 36 - 34, 162, 68, 238, '#417384', 1);
+        box(ctx, x + dir * 36 - 24, 178, 48, 171, '#325972', 1, '#83c1b3', 2);
+        line(ctx, x + dir * 59, 251, x + dir * 13, 209, '#52908f', 4);
+      }
+      if (room === 0) {
+        // Bellhop trolley and stacked cases.
+        box(ctx, x + 178, 254, 126, 134, 'transparent', 42, brass, 6);
+        oval(ctx, x + 241, 246, 8, 8, brass);
+        for (let i = 0; i < 3; i++) {
+          const y = 351 - i * 28, left = x + 191 + i * 9;
+          box(ctx, left + 23, y - 6, 24, 12, 'transparent', 3, dark, 3);
+          box(ctx, left, y, 100 - i * 17, 28, ['#984262', '#356978', '#a85a45'][i], 6, dark, 3);
+          for (const dx of [10, 80 - i * 17]) box(ctx, left + dx, y, 5, 28, brass);
+        }
+        box(ctx, x + 166, 380, 151, 10, brass, 5);
+        for (const dx of [190, 282]) oval(ctx, x + dx, 397, 8, 8, dark, brass, 3);
+      }
+    } else if (room === 3) {
+      for (let j = 0; j < 3; j++) {
+        const xx = x + 144 * j;
+        box(ctx, xx - 68, 211, 136, 164, '#839fbc', 14, dark, 5);
+        box(ctx, xx - 52, 225, 43, 13, '#334664', 4);
+        oval(ctx, xx + 42, 232, 9, 9, '#abfff3');
+        oval(ctx, xx, 305, 46, 46, '#2c5478', '#c3ddea', 8);
+        oval(ctx, xx, 320, 37, 20, '#579fb1');
+      }
+    } else if (room === 2) {
+      oval(ctx, x, 246, 84, 84, null, '#f28066', 24);
+      for (const dir of [-1, 1]) {
+        box(ctx, x + dir * 72 - 12, 229, 24, 34, '#f9dbb3', 4);
+        box(ctx, x - 17, 246 + dir * 72 - 12, 34, 24, '#f9dbb3', 4);
+        box(ctx, x + 240 + dir * 34, 259, 9, 140, '#e6edef', 5);
+      }
+      for (let i = 0; i < 4; i++) box(ctx, x + 208, 280 + i * 30, 70, 7, '#c4e0ec', 3);
+    } else if (room === 1) {
+      for (let i = 0; i < 4; i++) {
+        const xx = x + i * 120;
+        oval(ctx, xx, 332, 49, 45, '#7893ae', dark, 4);
+        oval(ctx, xx, 283, 8, 6, brass);
+        box(ctx, xx - 57, 327, 114, 8, brass, 4);
+      }
+      box(ctx, 0, 337, W, 60, '#793e56');
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const r = 77 - i * 15;
+        oval(ctx, x, 182, r, r, null, ['#6fd0ef', '#f892c8', '#ffcd99'][i], 5);
+      }
+      glow(ctx, x, 182, 117, '#ff8acc44');
+    }
+    lamp(ctx, x + 240, 120, room !== 4);
+  }
+  if (room === 2) wash(ctx, 328, 272, '#4fe3ecab', '#1b679d');
+  else if (room === 0 || room === 5) {
+    wash(ctx, 408, 192, '#557795', '#14243b');
+    for (let i = 0; i < 5; i++) box(ctx, 0, 408 + 8 * i * i, W, 2, '#15264488');
+  }
+  wash(ctx, 252, 348, '#101a3400', '#12112eea');
+}
+
 const paintings = [kitchen, pantry, garden, sewer, rooftops, warehouse];
 
 function paintLayer(ctx, world, index) {
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
-  paintings[world](ctx, index === 1);
+  if (world >= 12) hotel(ctx, index === 1, world - 12);
+  else if (world >= 6) mansion(ctx, index === 1, world - 6);
+  else paintings[world](ctx, index === 1);
   ctx.restore();
 }
 

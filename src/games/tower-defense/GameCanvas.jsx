@@ -82,6 +82,11 @@ export default function GameCanvas({ onExit }) {
     const controller = DECK ? connectDefensePad(game, hintRef.current) : null;
     incrementGamesPlayed();
 
+    const checkpoint = () => game.saveActiveGame();
+    const onVisibility = () => { if (document.hidden) checkpoint(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', checkpoint);
+
     let playTimeAccum = 0;
 
     function loop(timestamp) {
@@ -105,6 +110,8 @@ export default function GameCanvas({ onExit }) {
     animFrameRef.current = requestAnimationFrame(loop);
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', checkpoint);
       controller?.destroy();
       canvas.removeEventListener('touchstart', handleInteraction);
       canvas.removeEventListener('click', handleInteraction);

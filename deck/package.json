@@ -2,7 +2,7 @@
   "name": "hugos-arcade",
   "productName": "Hugo's Arcade",
   "desktopName": "hugos-arcade.desktop",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Play Cheese Run and Robot Defense offline.",
   "author": "Jacob Vanags",
@@ -20,7 +20,7 @@
     "appId": "com.jacobvanags.hugosarcade",
     "artifactName": "HugosArcade-${arch}.${ext}",
     "directories": { "output": "release" },
-    "files": ["main.cjs", "web/**/*", "artwork/Icon.png"],
+    "files": ["main.cjs", "update.cjs", "web/**/*", "artwork/Icon.png"],
     "linux": {
       "category": "Game",
       "syncDesktopName": true,

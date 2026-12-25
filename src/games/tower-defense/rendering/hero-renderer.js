@@ -2,7 +2,21 @@
  * Renders heroes — astronaut sprites with per-type weapons.
  */
 import { config } from '../config.js';
-import { withContext } from '../../../shared/canvas-utils.js';
+import { circle, line, roundedRect, withContext } from '../../../shared/canvas-utils.js';
+import { metal } from './boss-renderer.js';
+
+const ink = '#080e21';
+
+export function drawHeroModel(ctx, hero) {
+  drawBody(ctx, hero.size, hero.color);
+  drawHelmet(ctx, hero.size, hero.color);
+  switch (hero.type) {
+    case 'astro': drawAstro(ctx, hero); break;
+    case 'nova': drawNova(ctx, hero); break;
+    case 'volt': drawVolt(ctx, hero); break;
+    case 'patch': drawPatch(ctx, hero); break;
+  }
+}
 
 export function renderHeroes(ctx, gs) {
   for (const hero of gs.heroes) {
@@ -32,19 +46,9 @@ export function renderHeroes(ctx, gs) {
       ctx.closePath();
       ctx.fill();
 
-      // Rotate toward target
-      if (hero.angle != null) {
-        ctx.rotate(hero.angle);
-      }
-
-      // Draw hero based on type
-      switch (hero.type) {
-        case 'astro': drawAstro(ctx, hero); break;
-        case 'nova': drawNova(ctx, hero); break;
-        case 'volt': drawVolt(ctx, hero); break;
-        case 'patch': drawPatch(ctx, hero); break;
-        default: drawDefault(ctx, hero);
-      }
+      // Local weapons point up; the game measures aim from +X.
+      ctx.rotate((hero.angle ?? 0) + Math.PI / 2);
+      drawHeroModel(ctx, hero);
     });
 
     // Hero label
@@ -58,38 +62,26 @@ export function renderHeroes(ctx, gs) {
 
 // --- Astronaut base body ---
 function drawHelmet(ctx, s, color) {
-  // Helmet dome
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);
-  ctx.fill();
-  // Visor
-  ctx.fillStyle = 'rgba(180,220,255,0.7)';
-  ctx.beginPath();
-  ctx.arc(0, -s * 0.1, s * 0.35, -Math.PI * 0.7, Math.PI * 0.7);
-  ctx.fill();
-  // Visor shine
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
-  ctx.beginPath();
-  ctx.arc(-s * 0.1, -s * 0.2, s * 0.12, 0, Math.PI * 2);
-  ctx.fill();
+  const r = s * .56;
+  circle(ctx, 0, 0, r, metal(ctx, r, '#fff', color, '#394372'), ink, 1.5);
+  roundedRect(ctx, -5.4, -3.9, 10.8, 6.2, 3, '#14233d', ink);
+  for (const x of [-2.2, 2.2]) line(ctx, x, -2.4, x, .4, '#b6faff', 1.7);
+  line(ctx, -2.8, 4, 2.8, 4, '#f3ffff', 1);
 }
 
 function drawBody(ctx, s, color) {
-  // Suit body
-  ctx.fillStyle = color;
-  ctx.fillRect(-s * 0.4, s * 0.2, s * 0.8, s * 0.5);
-  // Backpack
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(-s * 0.35, s * 0.25, s * 0.7, s * 0.15);
+  roundedRect(ctx, -6, 2, 12, s * .64, 3, '#485471', ink, 1.5);
+  for (const side of [-1, 1]) {
+    roundedRect(ctx, 7 * side - 2.5, -1, 5, 9, 2, color, ink, 1.5);
+    circle(ctx, 7 * side, 6, 2, '#e7f1ff', ink);
+    line(ctx, side * 2, 8, side * 4, 8, color, 1.7);
+  }
 }
 
 // --- Per-hero drawing ---
 
 function drawAstro(ctx, hero) {
   const s = hero.size;
-  drawBody(ctx, s, hero.color);
-  drawHelmet(ctx, s, hero.color);
   // Pulse rifle (barrel pointing up = toward target after rotation)
   ctx.fillStyle = '#88ccff';
   ctx.fillRect(-1.5, -s * 0.9, 3, s * 0.5);
@@ -102,8 +94,6 @@ function drawAstro(ctx, hero) {
 
 function drawNova(ctx, hero) {
   const s = hero.size;
-  drawBody(ctx, s, hero.color);
-  drawHelmet(ctx, s, hero.color);
   // Grenade launcher — wide barrel
   ctx.fillStyle = '#cc6633';
   ctx.fillRect(-3, -s * 0.85, 6, s * 0.4);
@@ -116,8 +106,6 @@ function drawNova(ctx, hero) {
 
 function drawVolt(ctx, hero) {
   const s = hero.size;
-  drawBody(ctx, s, hero.color);
-  drawHelmet(ctx, s, hero.color);
   // Arc emitter antenna
   ctx.strokeStyle = '#ffdd44';
   ctx.lineWidth = 2;
@@ -145,8 +133,6 @@ function drawVolt(ctx, hero) {
 
 function drawPatch(ctx, hero) {
   const s = hero.size;
-  drawBody(ctx, s, hero.color);
-  drawHelmet(ctx, s, hero.color);
   // Support dish
   ctx.fillStyle = '#44ff88';
   ctx.beginPath();
@@ -163,12 +149,4 @@ function drawPatch(ctx, hero) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(-1, s * 0.3, 2, s * 0.25);
   ctx.fillRect(-s * 0.15, s * 0.37, s * 0.3, 2);
-}
-
-function drawDefault(ctx, hero) {
-  const s = hero.size;
-  ctx.fillStyle = hero.color || '#888';
-  ctx.beginPath();
-  ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
-  ctx.fill();
 }

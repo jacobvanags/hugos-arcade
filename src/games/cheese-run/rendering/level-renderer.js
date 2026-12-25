@@ -1,9 +1,10 @@
 import { config } from '../config.js';
 import { renderScenery } from './scenery.js';
+import { drawDoor, passageStyle } from './secret-door.js';
 import { box, glint, glow, ink, line, oval, shape } from './sprites.js';
 
 // Surface light, lip, exposed face, recess and mortar. Each material also
-// has its own geometry; all six share the same high-contrast collision edge.
+// has its own geometry; all share the same high-contrast collision edge.
 const materials = [
   ['#ffefbb', '#ffb465', '#b95445', '#74354a', '#482440'],
   ['#ffe288', '#ed9049', '#a04d32', '#6f3342', '#3f2038'],
@@ -11,10 +12,22 @@ const materials = [
   ['#beffe4', '#49d3ac', '#38727b', '#254659', '#14283f'],
   ['#ffe4ff', '#ae9aff', '#665492', '#473b75', '#29234c'],
   ['#ffedab', '#ffaf37', '#68637c', '#413c54', '#242038'],
+  ['#fff2bc', '#feb75e', '#a0355e', '#662549', '#331834'],
+  ['#ffe7af', '#d9915a', '#94503f', '#5a2934', '#321a33'],
+  ['#fff7b5', '#c4da66', '#408367', '#255352', '#172d3d'],
+  ['#e3faff', '#87c0ce', '#565381', '#353359', '#211d38'],
+  ['#fff1da', '#ffa485', '#993e6d', '#582857', '#362044'],
+  ['#fff3aa', '#e99b45', '#8a5454', '#523451', '#301e3c'],
+  ['#fff4cf', '#ffce75', '#268799', '#165372', '#112c4c'],
+  ['#ffedcc', '#ff9869', '#a74256', '#6f304f', '#412041'],
+  ['#eefffe', '#78fce8', '#308bc5', '#23598f', '#153858'],
+  ['#e6fff9', '#93dce2', '#6482ab', '#39496d', '#232443'],
+  ['#fff0fd', '#ff89d6', '#8554a4', '#513478', '#2b2044'],
+  ['#fff6b4', '#ffcb63', '#375b84', '#25355c', '#121c3a'],
 ];
 
 export function renderLevel(ctx, level, worldTheme, cam, totalTime) {
-  const world = level.world ?? Math.max(0, config.worlds.indexOf(worldTheme));
+  const world = (level.building ?? 0) * 6 + (level.world ?? Math.max(0, config.worlds.indexOf(worldTheme)));
   renderScenery(ctx, world, cam, totalTime);
   const ts = config.tileSize;
   const { tiles, rows, cols } = level;
@@ -93,6 +106,13 @@ function drawBlock(ctx, world, v, left, right) {
     box(ctx, 1, 16, 13, 12, shade, 2);
     box(ctx, 17, 16, 14, 2, '#ffffff32');
     if (v === 1) shape(ctx, 'M24 16 L21 21 L26 23 L23 29', null, base, 1.2);
+  } else if (world >= 12) {
+    shape(ctx, 'M1 12 L16 27 L31 12 M1 19 L12 30 M31 19 L20 30', null, base, 2);
+    shape(ctx, 'M10 11 H22 L16 18Z', materials[world][1]);
+  } else if (world >= 6) {
+    box(ctx, 4, 10, 24, 17, shade, 4, base, 1);
+    shape(ctx, 'M16 10 L23 18 L16 26 L9 18Z', face);
+    oval(ctx, 16, 18, 2, 3, materials[world][1]);
   } else {
     box(ctx, 4, 5, 24, 22, shade, 2, base);
     shape(ctx, 'M6 7 L26 25 M26 7 L6 25', null, '#918799', 3);
@@ -130,6 +150,11 @@ function drawLedge(ctx, world, v, left, right, floating) {
     if (!v || left || right) box(ctx, left ? 2 : 24, 0, 6, 11, '#6eaca9', 1.5, base, 1);
   } else if (world === 4) {
     shape(ctx, 'M1 4 L4 8 H14 L17 4 L20 8 H30 L32 4', null, '#645198', 2);
+  } else if (world >= 12) {
+    box(ctx, 0, 5, 32, 2, face);
+    box(ctx, 14, 4, 4, 4, highlight, 1);
+  } else if (world >= 6) {
+    shape(ctx, 'M0 5 Q8 13 16 5 Q24 13 32 5', null, face, 2);
   } else {
     shape(ctx, 'M2 8 L8 2 H15 L9 8Z M18 8 L24 2 H31 L25 8Z', base);
   }
@@ -240,23 +265,39 @@ export function renderGoal(ctx, goal, totalTime, isSecret) {
   ctx.restore();
 }
 
-export function renderSecretObjects(ctx, secret, t) {
+export function renderSecretObjects(ctx, secret, t, level) {
   if (!secret) return;
   const { trigger, door } = secret.def;
+  // Original House doors were placed above their platforms. Sit the art
+  // on the ledge without moving the puzzle's collision targets.
+  const tile = config.tileSize;
+  const col = Math.floor(secret.doorX / tile);
+  let row = Math.ceil((secret.doorY + 10) / tile);
+  while (row < level.rows && !level.tiles[row][col]) row++;
+  const floor = row * tile;
   ctx.save();
   ctx.lineCap = ctx.lineJoin = 'round';
   if (secret.triggerActive) {
     ctx.save();
     if (trigger.type === 'key') {
       ctx.translate(trigger.x, trigger.y + Math.sin(t * 3) * 2);
-      glow(ctx, 0, 0, 22, '#69ecffcc');
-      ctx.rotate(-.18);
-      box(ctx, -10, -7, 20, 14, '#32baff', 2, ink, 2);
-      box(ctx, -9, -5, 18, 3, '#272858');
-      box(ctx, -7, 0, 6, 5, '#ffdf69', 1);
-      box(ctx, 2, 1, 5, 1.5, '#c4faff');
+      const { light, wall } = passageStyle(door.visual);
+      glow(ctx, 0, 0, 26, light + 'c9');
+      ctx.rotate(-.24 + Math.sin(t * 3) * .08);
+      if (door.visual === 'mansion') {
+        shape(ctx, 'M-4 -2 H12 V5 H9 V2 H7 V6 H4 V2 H-4Z', '#ffbc42', ink, 1.6);
+        oval(ctx, -6, 0, 6, 6, '#ffdb66', ink, 1.7);
+        oval(ctx, -6, 0, 2.7, 2.7, '#ff6681', ink, 1.1);
+        line(ctx, 0, -.7, 10, -.7, '#fffbd3', 1.2);
+      } else {
+        box(ctx, -11, -8, 22, 16, light, 3, ink, 2);
+        box(ctx, -10, -5, 20, 3, wall);
+        box(ctx, -8, 0, 6, 5, '#ffcb54', 1, ink, 1);
+        line(ctx, 1, 1, 7, 1, wall, 1.5);
+        line(ctx, 1, 4, 5, 4, wall, 1.5);
+      }
     } else {
-      ctx.translate(secret.triggerX, secret.triggerY);
+      ctx.translate(secret.triggerX, floor - 14);
       oval(ctx, 0, 14, 16, 3, '#20153588');
       if (trigger.objectVisual === 'pot') {
         oval(ctx, 0, 0, 19, 4, null, ink, 4);
@@ -275,28 +316,15 @@ export function renderSecretObjects(ctx, secret, t) {
     ctx.restore();
   }
   if (secret.doorOpen || trigger.type === 'key') {
-    ctx.translate(secret.doorX, secret.doorY);
-    const open = secret.doorOpen;
-    const light = door.visual === 'gardenDoor' ? '#8fff9c' : door.visual === 'securityDoor' ? '#63faff' : '#ffce75';
-    if (door.visual === 'mousehole') {
-      shape(ctx, 'M-15 15 V-2 A15 15 0 0 1 15 -2 V15Z', '#120f21', '#61333a', 5);
-    } else if (door.visual === 'gardenDoor') {
-      shape(ctx, 'M-18 14 L-13 -4 H13 L18 14Z', '#151123', '#945336', 5);
-      box(ctx, -14, -16, 28, 13, '#b47046', 2, ink);
-      line(ctx, -11, -13, 11, -7, '#78422f', 3);
-    } else {
-      box(ctx, -17, -18, 34, 35, open ? '#0f1122' : '#475275', 3, ink, 3);
-      box(ctx, -14, -15, 28, 3, '#a5b5c7');
-      if (!open) {
-        oval(ctx, 0, -2, 4, 6, null, '#ffe683', 2);
-        box(ctx, -6, -2, 12, 9, '#ffad36', 2, ink);
-      }
-      box(ctx, 11, -4, 4, 8, open ? light : '#ff4d50', 1);
+    const threshold = Math.min(floor, secret.doorY + tile);
+    ctx.translate(secret.doorX, threshold - 15);
+    if (floor > threshold) {
+      const { trim, wall } = passageStyle(door.visual);
+      const bottom = floor - threshold + 15;
+      for (const x of [-12, 12]) box(ctx, x - 3, 15, 6, bottom - 15, trim, 1, ink, 2);
+      for (let y = 21; y < bottom; y += 9) box(ctx, -11, y, 22, 4, wall, 1, ink, 1.5);
     }
-    if (open) {
-      glow(ctx, 0, 7, 17 + Math.sin(t * 4) * 3, light + 'ac');
-      glint(ctx, 0, 4, 4 + Math.sin(t * 5));
-    }
+    drawDoor(ctx, door.visual, secret.doorOpen, t);
   }
   ctx.restore();
 }

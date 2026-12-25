@@ -5,6 +5,7 @@ import { ENEMY_TYPES, getScaledHp, getScaledShield } from '../data/enemy-defs.js
 import { advanceEnemy, getPathLength } from './path-system.js';
 import { breakPart, initBoss, positionFighter, positionParts, removeBoss, tickBoss } from './boss-system.js';
 import { vecDist } from '../../../shared/math-utils.js';
+import { spawnFloatingText } from '../rendering/floating-text.js';
 
 let nextId = 1;
 const arenaBosses = new Set(['carrier', 'worm', 'hacker', 'aegis', 'fortress']);
@@ -128,9 +129,14 @@ export function createEnemySystem() {
         // Components take damage independently but move with their owner.
         if (!e.parentId) {
           if (e.isBoss) tickBoss(this, gs, e, dt);
-          if (advanceEnemy(e, dt)) {
+          if (advanceEnemy(e, gs.skills?.drag && !e.isBoss ? dt * 0.92 : dt)) {
             const lethal = e.isBoss && (gs.mode === 'quick' || gs.mode === 'story');
-            gs.lives = lethal ? 0 : gs.lives - e.liveDrain;
+            if (gs.shieldReady && !e.isBoss) {
+              gs.shieldReady = false;
+              spawnFloatingText('BLOCKED', Math.min(710, Math.max(50, e.x)), Math.max(90, e.y), {
+                color: '#66d5ff', font: 'bold 16px sans-serif',
+              });
+            } else gs.lives = lethal ? 0 : gs.lives - e.liveDrain;
             if (e.isBoss) removeBoss(gs, e, false);
             gs.enemies.splice(i, 1);
             continue;
@@ -256,6 +262,7 @@ export function createEnemySystem() {
       const effectiveArmor = Math.max(0, enemy.armor - armorPierce);
       let effectiveDamage = Math.max(1, damage - effectiveArmor);
       if (enemy.parts?.plating?.hp > 0) effectiveDamage *= 0.4;
+      if (gs.skills?.hunter && (enemy.isBoss || enemy.parentId)) effectiveDamage *= 1.15;
 
       // Damage amplification (from Disruptor)
       if (enemy.damageAmp > 0) {
@@ -280,6 +287,9 @@ export function createEnemySystem() {
 
       enemy.flashTimer = 0.1;
 
+      if (gs.skills?.finisher && !enemy.isBoss && !enemy.parentId &&
+          !(enemy.shieldHp > 0) && enemy.hp < enemy.maxHp * 0.12) enemy.hp = 0;
+
       if (enemy.hp <= 0) {
         enemy.hp = 0;
         if (enemy.parentId) {
@@ -300,6 +310,7 @@ export function createEnemySystem() {
         if (gs.goldRushActive) {
           cashReward *= 3;
         }
+        if (gs.skills?.salvage && (gs.enemiesKilled + 1) % 10 === 0) cashReward += 30;
         gs.cash += cashReward;
         gs.totalCashEarned += cashReward;
         gs.enemiesKilled++;

@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { DECK } from '../../../shared/gamepad.js';
 import { drawText, roundedRect, progressBar } from '../../../shared/canvas-utils.js';
 import { HERO_TYPES, HERO_ORDER } from '../data/hero-defs.js';
+import { drawHeroModel } from '../rendering/hero-renderer.js';
 
 // Layout constants
 const HERO_Y_FALLBACK = 440;
@@ -15,23 +16,14 @@ const GAP_X = 8;
 const GAP_Y = 6;
 
 // Hero icon drawing
-function drawHeroIcon(ctx, x, y, heroKey, color, affordable, deployed) {
-  const alpha = (!affordable || deployed) ? 0.3 : 1;
-  ctx.globalAlpha = alpha;
-  // Helmet
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y - 2, 6, 0, Math.PI * 2);
-  ctx.fill();
-  // Visor
-  ctx.fillStyle = 'rgba(180,220,255,0.7)';
-  ctx.beginPath();
-  ctx.arc(x, y - 3, 3.5, -Math.PI * 0.6, Math.PI * 0.6);
-  ctx.fill();
-  // Body
-  ctx.fillStyle = color;
-  ctx.fillRect(x - 4, y + 3, 8, 6);
-  ctx.globalAlpha = 1;
+function drawHeroIcon(ctx, x, y, type, scale, affordable = true) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  if (!affordable) ctx.globalAlpha *= .5;
+  const { size, color } = HERO_TYPES[type];
+  drawHeroModel(ctx, { type, size, color });
+  ctx.restore();
 }
 
 /**
@@ -79,24 +71,24 @@ export function renderHeroSection(ctx, gs) {
     );
 
     // Icon
-    drawHeroIcon(ctx, bx + 16, by + BTN_H / 2, key, def.color, canAfford, deployed);
+    drawHeroIcon(ctx, bx + 17, by + BTN_H / 2, key, 1.25, canAfford);
 
     // Name
-    drawText(ctx, def.name, bx + 30, by + 7, {
-      color: deployed ? '#555' : canAfford ? '#e8e8e8' : '#555',
-      font: 'bold 9px monospace',
+    drawText(ctx, def.name, bx + 34, by + 5, {
+      color: canAfford ? '#e8e8e8' : '#9296ac',
+      font: 'bold 13px sans-serif',
     });
 
     // Cost or Deployed
     if (deployed) {
-      drawText(ctx, 'DEPLOYED', bx + 30, by + 20, {
+      drawText(ctx, 'Deployed', bx + 34, by + 20, {
         color: '#44ff88',
-        font: '7px monospace',
+        font: 'bold 12px sans-serif',
       });
     } else {
-      drawText(ctx, `$${def.cost}`, bx + 30, by + 20, {
-        color: canAfford ? '#ffd700' : '#663300',
-        font: '9px monospace',
+      drawText(ctx, `$${def.cost}`, bx + 34, by + 20, {
+        color: canAfford ? '#ffd700' : '#c29362',
+        font: 'bold 12px sans-serif',
       });
     }
 
@@ -126,18 +118,17 @@ export function renderSelectedHeroInfo(ctx, gs) {
   ctx.stroke();
 
   // Selected label
-  drawText(ctx, 'HERO SELECTED', sb.x + sb.w / 2, y, {
-    color: '#4a5568',
-    font: '8px monospace',
-    align: 'center',
+  drawHeroIcon(ctx, sb.x + 37, y + 13, h.type, 1.4);
+  drawText(ctx, 'HERO SELECTED', sb.x + 64, y, {
+    color: '#acb9d5',
+    font: '11px sans-serif',
   });
   y += 14;
 
   // Name
-  drawText(ctx, def.name, sb.x + sb.w / 2, y, {
+  drawText(ctx, def.name, sb.x + 64, y, {
     color: h.color,
-    font: 'bold 12px monospace',
-    align: 'center',
+    font: 'bold 14px sans-serif',
   });
   y += 16;
 

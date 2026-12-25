@@ -1,11 +1,13 @@
 const { app, BrowserWindow, Menu, protocol, session } = require('electron');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
+const { selectGames } = require('./update.cjs');
 
 // A fixed origin and userData directory keep saves independent of where
 // Steam mounts the AppImage, including when it is replaced by a newer build.
 const origin = 'arcade://local/';
 const web = path.join(__dirname, 'web');
+let games;
 const pages = new Set(['/', '/profile', '/settings', '/achievements']);
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css',
@@ -29,9 +31,13 @@ async function serve(request) {
     return new Response(null, { status: 404 });
   }
   try {
-    return new Response(await readFile(path.join(web, file)), {
+    const data = games ? games.assets.get(file) : await readFile(path.join(web, file));
+    if (!data) return new Response(null, { status: 404 });
+    return new Response(data, {
       headers: {
         'Content-Type': mime,
+        'Cache-Control': 'no-store',
+        'X-Arcade-Revision': games?.id ?? 'bundled',
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'",
       },
     });
@@ -40,9 +46,14 @@ async function serve(request) {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const cache = path.join(app.getPath('userData'), 'deck-games-v1');
+  const selected = selectGames(cache, app.isPackaged ? fetch : null);
   protocol.handle('arcade', serve);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  // The update check uses Node HTTPS. The game itself stays offline.
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] },
+    (_details, respond) => respond({ cancel: true }));
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1280, height: 800, fullscreen: app.isPackaged, frame: false,
@@ -57,6 +68,23 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(origin)) event.preventDefault();
   });
-  win.loadURL(origin);
+  games = await selected;
+  if (win.isDestroyed()) return;
+  if (games) {
+    try {
+      await win.loadURL(origin);
+      const ready = await win.webContents.executeJavaScript(`new Promise(resolve => {
+        const check = () => {
+          if (document.querySelector('#root > *')) resolve(true);
+          else if (performance.now() > 4000) resolve(false);
+          else setTimeout(check, 50);
+        };
+        check();
+      })`);
+      if (ready) return;
+    } catch { /* A broken renderer must not strand the player. */ }
+    games = null;
+  }
+  if (!win.isDestroyed()) win.loadURL(origin);
 });
 app.on('window-all-closed', () => app.quit());

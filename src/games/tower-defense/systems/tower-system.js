@@ -8,6 +8,7 @@ import { vecAngle } from '../../../shared/math-utils.js';
 import { playShoot } from '../sounds/td-sounds.js';
 import { dischargeTesla, igniteClouds, isHacked, mortarDamage, primeFrost } from './tower-combos.js';
 import { applyDroneNetwork } from './drone-network.js';
+import { attackRange, towerDamage } from '../data/skills.js';
 
 let nextId = 1;
 
@@ -187,7 +188,7 @@ export function createTowerSystem() {
           tower.lastShotAt = null;
         }
         if (tower.abilityCooldown > 0) {
-          tower.abilityCooldown -= dt;
+          tower.abilityCooldown -= dt * (gs.skills?.relay ? 1.2 : 1);
           if (tower.abilityCooldown < 0) tower.abilityCooldown = 0;
         }
         if (tower.abilityActive) {
@@ -405,6 +406,10 @@ export function createTowerSystem() {
       // Mark cloaked enemies as revealed if in range of any tower with detectCloaked
       for (const tower of gs.towers) {
         if (tower.offline) continue;
+        if (tower.type !== 'support') {
+          tower.effectiveDamage = towerDamage(tower.effectiveDamage, gs.skills);
+          tower.effectiveRange = attackRange(tower.effectiveRange, gs.skills);
+        }
         if (gs.supportOverchargeActive) {
           tower.effectiveDamage *= 2;
           tower.effectiveFireRate *= 0.67;

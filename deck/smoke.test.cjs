@@ -1,12 +1,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, realpath, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { _electron: electron } = require('playwright-core');
+const { pack } = require('./publish.cjs');
+const { selectGames } = require('./update.cjs');
 
 test('offline app: controller navigation, both games, save across restarts and quit', { timeout: 60000 }, async t => {
-  const data = await mkdtemp(path.join(tmpdir(), 'hugos-arcade-'));
+  const data = await realpath(await mkdtemp(path.join(tmpdir(), 'hugos-arcade-')));
   let app;
   const problems = [];
   t.after(async () => {
@@ -58,6 +60,8 @@ test('offline app: controller navigation, both games, save across restarts and q
   await page.locator('.deck-defense canvas').waitFor();
   await page.evaluate(() => { navigator.getGamepads()[0].axes[0] = .75; });
   await page.locator('canvas[data-deck-pointer]').waitFor();
+  // A held stick is intentionally ignored on the next menu until centered.
+  await page.evaluate(() => { navigator.getGamepads()[0].axes[0] = 0; });
   await tap(1);
   await page.locator('.tower-defense:focus').waitFor();
   await tap(15);
@@ -77,7 +81,16 @@ test('offline app: controller navigation, both games, save across restarts and q
   });
   assert.equal(await readProgress(), 'medium');
   await app.close();
+  // Simulate the first update with the same bytes the website distributes.
+  // The restarted renderer must then work entirely from its offline cache.
+  const { bytes, sha256 } = pack(path.join(__dirname, 'web'));
+  const result = await selectGames(path.join(data, 'deck-games-v1'), async url =>
+    url.endsWith('latest.json') ? Response.json({ sha256 }) : new Response(bytes));
+  assert.equal(result.id, sha256);
   page = await boot();
+  assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), data);
+  assert.equal(await app.evaluate(async ({ net }) =>
+    (await net.fetch('arcade://local/')).headers.get('X-Arcade-Revision')), sha256);
   assert.equal(await readProgress(), 'medium');
   await tap(12);
   await tap(15);

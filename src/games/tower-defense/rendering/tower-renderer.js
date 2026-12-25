@@ -373,6 +373,50 @@ function drawHack(ctx, tower, time) {
   ctx.fillText(`${Math.ceil(tower.hackedUntil - time)}s`, x, cy + 0.5);
 }
 
+// Use the same model for the shop, placement ghost and selected tower.
+// Keep range circles, network links and combat effects on the field only.
+const stock = Object.fromEntries(Object.entries(TOWER_TYPES).map(([type, def]) =>
+  [type, { type, size: def.size, color: def.color, upgrades: [0, 0, 0], angle: -.72 }]));
+
+export function drawTowerPreview(ctx, type, x, y, scale, time, tower = stock[type]) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  drawModel(ctx, tower, time, false, true);
+  ctx.restore();
+}
+
+function drawModel(ctx, t, time, offline, preview = false) {
+  const tier = Math.max(...t.upgrades);
+  const path = t.upgrades.indexOf(tier);
+  const sub = t.upgrades.findIndex((n, i) => n > 0 && i !== path);
+  const colors = TOWER_TYPES[t.type]?.pathAccentColors || [];
+  const color = t.visual?.variedColor || t.color;
+  const kickTime = Math.min(0.26, (t.effectiveFireRate || t.fireRate) * 0.8);
+  const art = {
+    tier, path, color, accent: tier ? colors[path] || color : color, side: colors[sub],
+    kick: !preview && !offline && t.lastShotAt != null && kickTime > 0 ?
+      Math.max(0, 1 - (time - t.lastShotAt) / kickTime) : 0,
+    deploy: preview || t.upgradedAt == null ? 0 : Math.max(0, 1 - (time - t.upgradedAt) / 0.42),
+    time: (offline ? 0 : time) + (t.visual?.panelAngle || 0),
+  };
+  drawBase(ctx, art, t);
+  const scale = 0.94 + ((t.visual?.displaySize || t.size) - 16) * 0.018;
+  ctx.scale(scale, scale);
+  switch (t.type) {
+    case 'blaster': case 'flak': drawBallistic(ctx, art, t); break;
+    case 'railgun': case 'gauss': drawAccelerator(ctx, art, t.type === 'gauss'); break;
+    case 'missile': case 'mortar': drawLauncher(ctx, art, t); break;
+    case 'cryo': case 'venom': case 'plasma': drawElemental(ctx, art, t.type); break;
+    case 'tesla': case 'pulse': drawField(ctx, art, t.type === 'tesla'); break;
+    case 'disruptor': case 'laser': case 'particle': drawOptics(ctx, art, t); break;
+    case 'support': drawDrone(ctx, art, t.networkSize > 1); break;
+    case 'quarry': drawQuarry(ctx, art); break;
+    default: lens(ctx, 0, 0, 5, color);
+  }
+}
+
 export function renderTowers(ctx, gs) {
   const time = gs.gameTime ?? 0;
   ctx.save();
@@ -380,19 +424,6 @@ export function renderTowers(ctx, gs) {
   drawLinks(ctx, gs, time);
   for (const t of gs.towers) {
     const offline = isHacked(t, gs);
-    const tier = Math.max(...t.upgrades);
-    const path = t.upgrades.indexOf(tier);
-    const sub = t.upgrades.findIndex((n, i) => n > 0 && i !== path);
-    const colors = TOWER_TYPES[t.type]?.pathAccentColors || [];
-    const color = t.visual?.variedColor || t.color;
-    const kickTime = Math.min(0.26, (t.effectiveFireRate || t.fireRate) * 0.8);
-    const art = {
-      tier, path, color, accent: tier ? colors[path] || color : color, side: colors[sub],
-      kick: !offline && t.lastShotAt != null && kickTime > 0 ?
-        Math.max(0, 1 - (time - t.lastShotAt) / kickTime) : 0,
-      deploy: t.upgradedAt == null ? 0 : Math.max(0, 1 - (time - t.upgradedAt) / 0.42),
-      time: (offline ? 0 : time) + (t.visual?.panelAngle || 0),
-    };
     ctx.save();
     ctx.translate(t.x, t.y);
     if (offline) ctx.globalAlpha = 0.32;
@@ -400,20 +431,7 @@ export function renderTowers(ctx, gs) {
       const range = t.buffRadius || t.effectiveRange || t.range;
       arc(ctx, 0, 0, range, `${t.color}${gs.selectedTower === t ? '66' : '1b'}`, 1);
     }
-    drawBase(ctx, art, t);
-    const scale = 0.94 + ((t.visual?.displaySize || t.size) - 16) * 0.018;
-    ctx.scale(scale, scale);
-    switch (t.type) {
-      case 'blaster': case 'flak': drawBallistic(ctx, art, t); break;
-      case 'railgun': case 'gauss': drawAccelerator(ctx, art, t.type === 'gauss'); break;
-      case 'missile': case 'mortar': drawLauncher(ctx, art, t); break;
-      case 'cryo': case 'venom': case 'plasma': drawElemental(ctx, art, t.type); break;
-      case 'tesla': case 'pulse': drawField(ctx, art, t.type === 'tesla'); break;
-      case 'disruptor': case 'laser': case 'particle': drawOptics(ctx, art, t); break;
-      case 'support': drawDrone(ctx, art, t.networkSize > 1); break;
-      case 'quarry': drawQuarry(ctx, art); break;
-      default: lens(ctx, 0, 0, 5, color);
-    }
+    drawModel(ctx, t, time, offline);
     ctx.restore();
   }
   for (const pt of gs.phantomTowers || []) {

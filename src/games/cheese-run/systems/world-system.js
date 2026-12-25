@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { gimmicks } from '../data/gimmicks.js';
+import { scoreValue } from './player-system.js';
 
 const tile = config.tileSize;
 const { gravity, jumpForce } = config.player;
@@ -68,7 +69,7 @@ export function setupWorld(game) {
   const start = level.spawn.x + 100;
   const end = game.boss ? game.boss.x - 450 : level.width;
   const items = [];
-  for (const def of gimmicks[level.id] || []) {
+  for (const def of level.devices ?? gimmicks[level.id] ?? []) {
     const radius = def.width / 2 || (def.kind === 'vine' ? 74 : def.kind === 'leaf' ? 68 : 20);
     if (def.x - radius < start || (def.exitX || def.x) + radius > end) continue;
     const item = { ...def, offset: (items.length * 1.37) % 3.8, cooldown: 0 };
@@ -263,7 +264,7 @@ export function afterWorld(game, dt) {
           item.cooldown = 0.42;
           item.catchY = cy;
           p.canDoubleJump = true;
-          if (!item.scored) p.score += 50;
+          if (!item.scored) p.score += scoreValue(p, 50);
           item.scored = true;
           game.sound('pickup');
         }

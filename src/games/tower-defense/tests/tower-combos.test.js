@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { config } from '../config.js';
 import { TOWER_TYPES } from '../data/tower-defs.js';
 import { createEnemySystem } from '../systems/enemy-system.js';
-import { renderTowers } from '../rendering/tower-renderer.js';
+import { drawTowerPreview, renderTowers } from '../rendering/tower-renderer.js';
 import { renderProjectiles } from '../rendering/projectile-renderer.js';
 import { renderEffects, updateEffects } from '../rendering/effects-renderer.js';
 import { buildPlacedTowerTooltip, buildTowerButtonTooltip, getHoveredTowerButton } from '../ui/tooltip.js';
@@ -217,7 +217,11 @@ test('all tower paths, combo effects and hacks draw finite canvas coordinates an
       });
     },
   });
-  for (const type of Object.keys(TOWER_TYPES)) place(type);
+  for (const type of Object.keys(TOWER_TYPES)) {
+    place(type);
+    drawTowerPreview(ctx, type, 17, 20, 1.42, 0);
+    assert.equal(depth, 0);
+  }
   const target = enemy();
   for (const t of gs.towers) if (t.fireRate) towers.fire(t, target, gs);
   renderProjectiles(ctx, gs);
@@ -228,6 +232,7 @@ test('all tower paths, combo effects and hacks draw finite canvas coordinates an
         t.upgrades[path] = stage;
         if (stage >= 3) t.upgrades[(path + 1) % 3] = 2;
         towers.recalcStats(t);
+        drawTowerPreview(ctx, t.type, 37, 80, 1.84, gs.gameTime, t);
       }
       towers.applyBuffs(gs);
       renderTowers(ctx, gs);

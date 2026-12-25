@@ -11,9 +11,9 @@
 export const mapNodes = [
   // ─── World 0: The Kitchen (top-left) ───
   { id: 0,  levelIdx: 0,  world: 0, x: 80,  y: 135, name: 'First Steps',       type: 'level',  adj: [1] },
-  { id: 1,  levelIdx: 1,  world: 0, x: 155, y: 118, name: 'Counter Tops',      type: 'level',  adj: [0, 2] },
-  { id: 2,  levelIdx: 2,  world: 0, x: 230, y: 140, name: 'Kitchen King',      type: 'boss',   adj: [1, 3, 4] },
-  { id: 3,  levelIdx: 18, world: 0, x: 160, y: 182, name: 'The Pantry Secret', type: 'secret', adj: [2], secretWorld: 0 },
+  { id: 1,  levelIdx: 1,  world: 0, x: 155, y: 118, name: 'Counter Tops',      type: 'level',  adj: [0, 2, 3] },
+  { id: 2,  levelIdx: 2,  world: 0, x: 230, y: 140, name: 'Kitchen King',      type: 'boss',   adj: [1, 4] },
+  { id: 3,  levelIdx: 18, world: 0, x: 160, y: 182, name: 'The Pantry Secret', type: 'secret', adj: [1], secretWorld: 0 },
 
   // ─── World 1: The Pantry (top-center) ───
   { id: 4,  levelIdx: 3,  world: 1, x: 315, y: 125, name: 'Spice Rack',        type: 'level',  adj: [2, 5] },
@@ -27,9 +27,9 @@ export const mapNodes = [
 
   // ─── World 3: The Sewers (bottom-right) ───
   { id: 10, levelIdx: 9,  world: 3, x: 690, y: 310, name: 'Storm Drain',       type: 'level',  adj: [9, 11] },
-  { id: 11, levelIdx: 10, world: 3, x: 615, y: 328, name: 'Pipe Maze',         type: 'level',  adj: [10, 12] },
-  { id: 12, levelIdx: 11, world: 3, x: 540, y: 308, name: 'Sewer Lord',        type: 'boss',   adj: [11, 13, 14] },
-  { id: 13, levelIdx: 19, world: 3, x: 610, y: 368, name: 'The Hidden Drain',  type: 'secret', adj: [12], secretWorld: 3 },
+  { id: 11, levelIdx: 10, world: 3, x: 615, y: 328, name: 'Pipe Maze',         type: 'level',  adj: [10, 12, 13] },
+  { id: 12, levelIdx: 11, world: 3, x: 540, y: 308, name: 'Sewer Lord',        type: 'boss',   adj: [11, 14] },
+  { id: 13, levelIdx: 19, world: 3, x: 610, y: 368, name: 'The Hidden Drain',  type: 'secret', adj: [11], secretWorld: 3 },
 
   // ─── World 4: The Rooftops (bottom-center) ───
   { id: 14, levelIdx: 12, world: 4, x: 450, y: 350, name: 'Gutter Run',        type: 'level',  adj: [12, 15] },
@@ -38,15 +38,15 @@ export const mapNodes = [
 
   // ─── World 5: The Warehouse (bottom-left) ───
   { id: 17, levelIdx: 15, world: 5, x: 220, y: 390, name: 'Crate Canyon',      type: 'level',  adj: [16, 18] },
-  { id: 18, levelIdx: 16, world: 5, x: 145, y: 408, name: 'Security Wing',     type: 'level',  adj: [17, 19] },
-  { id: 19, levelIdx: 17, world: 5, x: 75,  y: 388, name: 'The Final Chase',   type: 'boss',   adj: [18, 20] },
-  { id: 20, levelIdx: 20, world: 5, x: 140, y: 450, name: 'The Hidden Vault',  type: 'secret', adj: [19], secretWorld: 5 },
+  { id: 18, levelIdx: 16, world: 5, x: 145, y: 408, name: 'Security Wing',     type: 'level',  adj: [17, 19, 20] },
+  { id: 19, levelIdx: 17, world: 5, x: 75,  y: 388, name: 'The Final Chase',   type: 'boss',   adj: [18] },
+  { id: 20, levelIdx: 20, world: 5, x: 140, y: 450, name: 'The Hidden Vault',  type: 'secret', adj: [18], secretWorld: 5 },
 ];
 
 /** Edges connecting nodes — used for rendering paths */
 export const mapPaths = [
   // Kitchen
-  [0, 1], [1, 2], [2, 3],
+  [0, 1], [1, 2], [1, 3],
   // Kitchen → Pantry
   [2, 4],
   // Pantry
@@ -58,7 +58,7 @@ export const mapPaths = [
   // Garden → Sewers (down)
   [9, 10],
   // Sewers
-  [10, 11], [11, 12], [12, 13],
+  [10, 11], [11, 12], [11, 13],
   // Sewers → Rooftops
   [12, 14],
   // Rooftops
@@ -66,7 +66,7 @@ export const mapPaths = [
   // Rooftops → Warehouse
   [16, 17],
   // Warehouse
-  [17, 18], [18, 19], [19, 20],
+  [17, 18], [18, 19], [18, 20],
 ];
 
 /** Visual regions drawn behind the nodes */

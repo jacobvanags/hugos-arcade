@@ -29,6 +29,7 @@ export function createWaveSystem(waves = WAVES, mode = 'classic') {
       gs.waveDef = waveDef;
       gs.wavePhase = 'prep';
       gs.prepTimeLeft = waveDef.prepTime;
+      gs.shieldReady = !!gs.skills?.shield;
     },
 
     /**
@@ -136,14 +137,17 @@ export function createWaveSystem(waves = WAVES, mode = 'classic') {
       return !sandbox && allSpawned && gs.enemies.length === 0;
     },
 
-    /**
-     * Handle wave completion — award bonus, advance to next wave.
-     */
+    waveBonus(gs) {
+      const wave = gs.waveDef ?? waves[gs.currentWave];
+      return wave ? Math.floor(wave.bonus * (gs.cashMultiplier || 1)) + (gs.skills?.bonus ? 20 : 0) : 0;
+    },
+
+    /** Award bonus, advance to next wave. */
     completeWave(gs) {
       if (sandbox) return 'continue';
       const waveDef = gs.waveDef ?? waves[gs.currentWave];
       if (waveDef) {
-        const bonus = Math.floor(waveDef.bonus * (gs.cashMultiplier || 1.0));
+        const bonus = this.waveBonus(gs);
         gs.cash += bonus;
         gs.totalCashEarned += bonus;
 
@@ -175,7 +179,7 @@ export function createWaveSystem(waves = WAVES, mode = 'classic') {
      */
     sendEarly(gs) {
       if (gs.wavePhase !== 'prep') return 0;
-      const bonus = Math.floor(gs.prepTimeLeft * 5);
+      const bonus = Math.floor(gs.prepTimeLeft * (gs.skills?.rush ? 7 : 5));
       gs.cash += bonus;
       gs.totalCashEarned += bonus;
       this.startWave(gs);

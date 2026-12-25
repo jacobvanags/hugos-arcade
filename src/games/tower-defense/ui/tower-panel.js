@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { DECK } from '../../../shared/gamepad.js';
 import { drawText, roundedRect } from '../../../shared/canvas-utils.js';
 import { TOWER_TYPES, TOWER_CLASSES } from '../data/tower-defs.js';
+import { drawTowerPreview } from '../rendering/tower-renderer.js';
 import { renderUpgradePanel, handleUpgradeClick } from './upgrade-panel.js';
 import { renderHeroSection, renderSelectedHeroInfo, handleHeroSectionClick, handleHeroInfoClick } from './hero-panel.js';
 
@@ -12,126 +13,6 @@ import { renderHeroSection, renderSelectedHeroInfo, handleHeroSectionClick, hand
 // the iPad has no keyboard. Kids on touch should see clean, uncluttered buttons.
 const HIDE_KEYS = DECK || (typeof window !== 'undefined' &&
   ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
-
-// Compact tower icon drawing for sidebar buttons
-function drawTowerIcon(ctx, x, y, towerKey, color, affordable) {
-  ctx.fillStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-  switch (towerKey) {
-    case 'blaster':
-      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillRect(x - 1.5, y - 9, 3, 6);
-      break;
-    case 'railgun':
-      ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.fillRect(x - 1, y - 11, 2, 8);
-      break;
-    case 'plasma':
-      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = affordable ? '#cc6600' : 'rgba(100,80,60,0.3)';
-      ctx.fillRect(x - 3, y - 8, 6, 5);
-      break;
-    case 'cryo':
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
-        const px = x + Math.cos(a) * 7;
-        const py = y + Math.sin(a) * 7;
-        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-      }
-      ctx.closePath(); ctx.fill();
-      break;
-    case 'tesla':
-      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
-      break;
-    case 'support':
-      ctx.beginPath();
-      ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 7); ctx.lineTo(x - 7, y);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
-      break;
-    case 'missile':
-      ctx.fillRect(x - 6, y - 6, 12, 12);
-      ctx.fillStyle = affordable ? '#882222' : 'rgba(80,40,40,0.3)';
-      ctx.fillRect(x - 4, y - 9, 3, 5);
-      ctx.fillRect(x + 1, y - 9, 3, 5);
-      break;
-    case 'laser':
-      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = affordable ? 'rgba(255,68,255,0.4)' : 'rgba(100,50,100,0.2)';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
-      break;
-    case 'quarry':
-      ctx.fillRect(x - 5, y - 2, 10, 4);
-      ctx.fillRect(x - 1, y - 6, 2, 12);
-      ctx.fillStyle = affordable ? '#ffcc44' : 'rgba(136,146,176,0.3)';
-      ctx.fillRect(x - 3, y + 3, 6, 2);
-      break;
-    case 'flak':
-      for (let d = 0; d < 5; d++) {
-        const a = (d / 5) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(x + Math.cos(a) * 5, y + Math.sin(a) * 5, 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
-      break;
-    case 'venom':
-      ctx.beginPath();
-      ctx.moveTo(x, y - 7);
-      ctx.bezierCurveTo(x + 6, y - 1, x + 6, y + 4, x, y + 7);
-      ctx.bezierCurveTo(x - 6, y + 4, x - 6, y - 1, x, y - 7);
-      ctx.fill();
-      break;
-    case 'pulse':
-      ctx.strokeStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-      ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
-      break;
-    case 'gauss':
-      ctx.fillRect(x - 2, y - 8, 4, 16);
-      ctx.fillStyle = affordable ? '#6699ff' : 'rgba(80,100,140,0.3)';
-      ctx.fillRect(x - 4, y - 3, 8, 2);
-      ctx.fillRect(x - 4, y + 1, 8, 2);
-      break;
-    case 'mortar':
-      ctx.fillRect(x - 5, y - 2, 10, 6);
-      ctx.fillStyle = affordable ? '#aa8866' : 'rgba(100,80,60,0.3)';
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(-0.5);
-      ctx.fillRect(-1.5, -9, 3, 8);
-      ctx.restore();
-      break;
-    case 'disruptor':
-      ctx.beginPath();
-      ctx.arc(x, y - 2, 6, Math.PI, 0);
-      ctx.fill();
-      ctx.fillRect(x - 1, y - 2, 2, 8);
-      ctx.fillRect(x - 4, y + 4, 8, 2);
-      break;
-    case 'particle':
-      ctx.strokeStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x, y); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x, y); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x - 6, y + 3); ctx.lineTo(x, y); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x + 6, y + 3); ctx.lineTo(x, y); ctx.stroke();
-      ctx.fillStyle = affordable ? color : 'rgba(136,146,176,0.3)';
-      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
-      break;
-    default:
-      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
-  }
-}
 
 // Layout constants
 const COLS = 2;
@@ -262,16 +143,18 @@ export function renderTowerPanel(ctx, gs) {
       );
 
       // Tower icon
-      drawTowerIcon(ctx, btn.x + 14, btn.y + BTN_H / 2, key, def.color, canAfford);
+      ctx.save();
+      if (!canAfford) ctx.globalAlpha *= .5;
+      drawTowerPreview(ctx, key, btn.x + 17, btn.y + 20, 1.42, gs.gameTime ?? 0);
+      ctx.restore();
 
-      // Name + cost on same line (compact)
-      drawText(ctx, def.name, btn.x + 26, btn.y + 6, {
+      drawText(ctx, def.name, btn.x + 34, btn.y + 6, {
         color: canAfford ? '#e8e8e8' : '#9296ac',
-        font: 'bold 13px sans-serif', maxWidth: 74,
+        font: 'bold 13px sans-serif', maxWidth: 66,
       });
 
       // Cost
-      drawText(ctx, gs.mode === 'sandbox' ? 'Free' : `$${def.baseCost}`, btn.x + 26, btn.y + 22, {
+      drawText(ctx, gs.mode === 'sandbox' ? 'Free' : `$${def.baseCost}`, btn.x + 34, btn.y + 22, {
         color: canAfford ? '#ffd700' : '#c29362',
         font: 'bold 12px sans-serif',
       });
@@ -378,19 +261,19 @@ function renderSelectedTowerInfo(ctx, gs) {
   ctx.stroke();
   y += 12;
 
-  // Selected label
-  drawText(ctx, 'SELECTED', sb.x + sb.w / 2, y, {
+  drawTowerPreview(ctx, t.type, sb.x + 37, y + 12, 1.84, gs.gameTime ?? 0, t);
+  drawText(ctx, 'SELECTED', sb.x + 64, y, {
     color: '#acb9d5',
     font: '11px sans-serif',
-    align: 'center',
+    align: 'left',
   });
   y += 14;
 
   // Tower name
-  drawText(ctx, towerDef ? towerDef.name : t.type, sb.x + sb.w / 2, y, {
+  drawText(ctx, towerDef ? towerDef.name : t.type, sb.x + 64, y, {
     color: t.color,
     font: 'bold 17px sans-serif',
-    align: 'center',
+    align: 'left', maxWidth: sb.w - 74,
   });
   y += 22;
 

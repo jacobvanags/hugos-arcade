@@ -1,3 +1,5 @@
+import { extraSecrets } from './destinations.js';
+
 /**
  * Per-world secret definitions.
  *
@@ -29,10 +31,7 @@ export const worldSecrets = [
       width: 28, height: 32,
       visual: 'mousehole',
     },
-    tunnel: {
-      theme: 'kitchen',
-      duration: 3.5,
-    },
+    tunnel: { duration: 3.5 },
     bonusRoomId: 'kitchenBonus',
     reward: {
       name: 'Golden Spatula',
@@ -60,10 +59,7 @@ export const worldSecrets = [
       width: 28, height: 32,
       visual: 'gardenDoor',
     },
-    tunnel: {
-      theme: 'garden',
-      duration: 3.5,
-    },
+    tunnel: { duration: 3.5 },
     bonusRoomId: 'gardenBonus',
     reward: {
       name: 'Crystal Seed',
@@ -89,16 +85,14 @@ export const worldSecrets = [
       width: 28, height: 32,
       visual: 'securityDoor',
     },
-    tunnel: {
-      theme: 'warehouse',
-      duration: 3.5,
-    },
+    tunnel: { duration: 3.5 },
     bonusRoomId: 'warehouseBonus',
     reward: {
       name: 'Master Blueprint',
       unlocksLevelIdx: 20,
     },
   },
+  ...extraSecrets,
 ];
 
 /**

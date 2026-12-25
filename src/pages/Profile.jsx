@@ -1,21 +1,20 @@
 import { useState } from 'react';
 import NameInput from '../components/NameInput';
 import { usePlayer } from '../context/PlayerContext';
-import { useAchievements } from '../context/AchievementContext';
+import { games } from '../games/registry';
 import { generateAvatarDataURL } from '../shared/sprite-factory';
 
 const AVATAR_COUNT = 8;
+const trophies = games.flatMap(game => game.achievements);
 
 export default function Profile() {
-  const { player, updatePlayer, signOut } = usePlayer();
-  const { getAllAchievements } = useAchievements();
+  const { player, achievements, updatePlayer, signOut } = usePlayer();
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState(player.name);
   const [avatarUrls] = useState(() =>
     Array.from({ length: AVATAR_COUNT }, (_, i) => generateAvatarDataURL(i, 120)));
 
-  const achievements = getAllAchievements();
-  const unlocked = achievements.filter((a) => a.unlocked).length;
+  const unlocked = trophies.filter(trophy => achievements[trophy.id]).length;
 
   const formatPlayTime = (seconds) => {
     if (seconds < 60) return `${seconds}s`;
@@ -80,7 +79,7 @@ export default function Profile() {
             <div style={styles.statLabel}>Games Played</div>
           </div>
           <div style={styles.statItem}>
-            <div style={styles.statValue}>{unlocked}/{achievements.length || 0}</div>
+            <div style={styles.statValue}>{unlocked}/{trophies.length}</div>
             <div style={styles.statLabel}>Achievements</div>
           </div>
         </div>

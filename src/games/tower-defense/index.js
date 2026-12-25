@@ -13,6 +13,7 @@ import { createHeroSystem } from './systems/hero-system.js';
 import { createProjectileSystem } from './systems/projectile-system.js';
 import { createWaveSystem } from './systems/wave-system.js';
 import { missionFor, REGIONS, STORY_KEY, ENDLESS_KEY, unlockedRegions } from './data/missions.js';
+import { SKILLS, SKILL_KEY, canUnlock, loadTree, missionSkills, startingBonus } from './data/skills.js';
 import { terrainFor } from './data/terrain.js';
 import { ENEMY_TYPES } from './data/enemy-defs.js';
 import { createEditor } from './editor/index.js';
@@ -35,7 +36,8 @@ import { createParticleSystem, emitExplosion, emitSparkle } from '../../shared/p
 import { clearCanvas, roundedRect, drawText } from '../../shared/canvas-utils.js';
 import { playEnemyDeath, playWaveStart, playPlaceTower, playGameOver, playVictory, playUpgrade, playSellTower, playSelectTower, playBossWarning, playHeroAbility, playWaveComplete } from './sounds/td-sounds.js';
 import { updateFloatingTexts, renderFloatingTexts, clearFloatingTexts, floatCash, floatSpend, floatWaveBonus } from './rendering/floating-text.js';
-import { startMapMusic, stopMusic } from './sounds/td-music.js';
+import { createSoundtrack } from '../../shared/soundtrack.js';
+import { updateMusic } from './sounds/td-music.js';
 
 export const manifest = {
   id: 'tower-defense',
@@ -85,6 +87,7 @@ export class Game {
     this.api = arcadeAPI;
     this.input = createInputManager(canvas);
     this.particles = createParticleSystem({ maxParticles: 500 });
+    this.music = createSoundtrack();
 
     canvas.width = config.width;
     canvas.height = config.height;
@@ -93,7 +96,33 @@ export class Game {
     this.notePointer = e => { this.touch = e.pointerType === 'touch'; };
     canvas.addEventListener('pointerdown', this.notePointer);
     canvas.addEventListener('pointermove', this.notePointer);
-    this.gs = { state: 'hub' };
+    this.openHub();
+  }
+
+  openHub() {
+    this.gs = { state: 'hub', tree: loadTree(this.api.progress) };
+  }
+
+  openSkills() {
+    const tree = loadTree(this.api.progress);
+    const selected = SKILLS.find(skill => canUnlock(tree, skill)) ?? SKILLS[0];
+    this.gs = { state: 'skills', tree, selected, returnTo: this.gs };
+  }
+
+  saveSkills(reset = false) {
+    const gs = this.gs;
+    const { tree, selected } = gs;
+    if (!reset && !canUnlock(tree, selected)) return;
+    const owned = reset ? [] : [...tree.owned, selected.id];
+    if (!this.api.progress || this.api.progress.save(SKILL_KEY, { owned }) === false) {
+      gs.saveError = true;
+      return;
+    }
+    gs.saveError = gs.confirm = false;
+    tree.owned = owned;
+    tree.points = reset ? tree.total : tree.points - selected.cost;
+    if (reset) gs.selected = SKILLS[0];
+    else playUpgrade();
   }
 
   openMaps(mode = 'classic') {
@@ -103,7 +132,7 @@ export class Game {
 
   openCampaign() {
     const stars = this.api.progress?.load(STORY_KEY)?.stars ?? {};
-    this.gs = { state: 'campaign', stars, chapter: unlockedRegions(stars) - 1 };
+    this.gs = { state: 'campaign', stars, chapter: unlockedRegions(stars) - 1, tree: loadTree(this.api.progress) };
   }
 
   openEditor() {
@@ -112,7 +141,7 @@ export class Game {
         onBack: () => {
           this.editor.destroy();
           this.editor = null;
-          this.gs = { state: 'hub' };
+          this.openHub();
         },
         onPlay: (map, test) => {
           this.editor.setActive(false);
@@ -131,14 +160,13 @@ export class Game {
 
   leaveMission() {
     const gs = this.gs;
-    stopMusic();
     if (gs.mode === 'test' || gs.mode === 'custom') this.openEditor();
     else if (gs.mode === 'story') this.openCampaign();
     else if (gs.mode === 'classic') {
       this.saveActiveGame();
       this.saveProgress();
       this.openMaps();
-    } else this.gs = { state: 'hub' };
+    } else this.openHub();
   }
 
   showDialog(name) {
@@ -164,7 +192,19 @@ export class Game {
     const [key, arg] = action.split(':');
     switch (key) {
       case 'exit': return this.api.exitToMenu();
-      case 'back': this.gs = { state: 'hub' }; break;
+      case 'back':
+        if (gs.state !== 'skills') return this.openHub();
+        if (gs.confirm) gs.confirm = false;
+        else this.gs = { ...gs.returnTo, tree: gs.tree, buttons: [] };
+        break;
+      case 'skills': return this.openSkills();
+      case 'skill':
+        gs.selected = SKILLS.find(skill => skill.id === arg);
+        gs.confirm = gs.saveError = false;
+        break;
+      case 'unlock': return this.saveSkills();
+      case 'resetSkills': gs.confirm = !gs.confirm; gs.saveError = false; break;
+      case 'refund': return this.saveSkills(true);
       case 'story': return this.openCampaign();
       case 'editor': return this.openEditor();
       case 'classic': case 'arena': case 'quick': case 'endless': case 'sandbox': return this.openMaps(key);
@@ -221,8 +261,11 @@ export class Game {
       difficulty = 'medium';
     }
     const mission = missionFor(mode, mapDef);
-    // Start map music
-    if (mapDef?.id) startMapMusic(mapDef.id);
+    // A resumed Classic run keeps its original build, even after a refund.
+    const eligible = !challenge && ['story', 'quick', 'arena', 'endless', 'classic'].includes(mode);
+    const owned = savedState ? savedState.skillIds ?? [] : loadTree(this.api.progress).owned;
+    const skills = missionSkills(eligible && Array.isArray(owned) ? owned : []);
+    const bonus = startingBonus(skills);
 
     // Initialize systems
     this.enemySystem = createEnemySystem();
@@ -258,8 +301,8 @@ export class Game {
 
     const baseCash = mission.cash ?? mapDef.startingCash ?? config.startingCash;
     const baseLives = mission.lives ?? mapDef.startingLives ?? config.startingLives;
-    let startCash = Math.floor(baseCash * diffDef.cashMult);
-    let startLives = Math.floor(baseLives * diffDef.livesMult);
+    let startCash = Math.floor(baseCash * diffDef.cashMult) + bonus.cash;
+    let startLives = Math.floor(baseLives * diffDef.livesMult) + bonus.lives;
     const enemyHpMult = mission.hp ?? diffDef.enemyHpMult ?? 1.0;
     let enemySpeedMult = 1.0;
     let cashEarnMult = 1.0;
@@ -293,6 +336,7 @@ export class Game {
       // Core state
       state: 'playing', // playing | paused | gameOver | victory
       mode,
+      skills,
       chapter: mission.chapter,
       spawn: mode === 'sandbox' ? { type: 'grunt', count: 5, path: 0, level: 0 } : null,
       lives: savedState ? savedState.lives : startLives,
@@ -487,10 +531,7 @@ export class Game {
     this.particles.clear();
     clearFloatingTexts();
 
-    // Clear the active save now that we've loaded it
-    if (mode === 'classic' && savedState && this.api.progress) {
-      this.api.progress.save('_save_' + mapDef.id, { cleared: true });
-    }
+    // Keep the last checkpoint until the next save or a finished run.
 
     // Kill callback — particles, floating text, sound
     this.gs.onEnemyKill = (enemy, cashReward) => {
@@ -513,13 +554,14 @@ export class Game {
     if (this.paused) return;
     const gs = this.gs;
     if (!gs) return;
+    if (this.music) updateMusic(this.music, gs);
 
     if (gs.state === 'editor') {
       this.editor.update(dt, this.input);
       this.input.update();
       return;
     }
-    if (gs.state === 'hub' || gs.state === 'campaign' || gs.dialog) {
+    if (gs.state === 'hub' || gs.state === 'campaign' || gs.state === 'skills' || gs.dialog) {
       this.handleDeckInput();
       this.input.update();
       return;
@@ -598,7 +640,7 @@ export class Game {
     if (gs.lives > 0 && gs.wavePhase === 'active' && this.waveSystem.isWaveComplete(gs)) {
       // Calculate wave bonus before advancing
       const waveDef = gs.waveDef;
-      const waveBonus = waveDef ? Math.floor(waveDef.bonus * (gs.cashMultiplier || 1.0)) : 0;
+      const waveBonus = this.waveSystem.waveBonus(gs);
 
       const result = this.waveSystem.completeWave(gs);
       playWaveComplete();
@@ -620,12 +662,13 @@ export class Game {
           color: '#00d4ff', count: 30,
         });
         if (gs.mode === 'classic') {
-          this.checkAchievements();
           this.saveProgress();
+          this.checkAchievements();
         } else if (gs.mode === 'story') {
           const stars = this.api.progress?.load(STORY_KEY)?.stars ?? {};
           gs.rating = gs.lives === gs.initialLives ? 3 : gs.lives >= gs.initialLives / 2 ? 2 : 1;
           const id = gs.mapDef.id;
+          gs.pointsEarned = Math.max(0, gs.rating - (stars[id] || 0));
           this.api.progress?.save(STORY_KEY, { stars: { ...stars, [id]: Math.max(stars[id] || 0, gs.rating) } });
         }
       } else {
@@ -734,7 +777,6 @@ export class Game {
         // Save active game state for resume + save stats
         this.saveActiveGame();
         this.saveProgress();
-        stopMusic();
         this.api.exitToMenu();
         return;
       }
@@ -830,7 +872,7 @@ export class Game {
       // 1. Sidebar tower button hover
       const hoveredBtn = !gs.selectedTower && !gs.selectedHero && getHoveredTowerButton(mx, my, gs);
       if (hoveredBtn) {
-        const lines = buildTowerButtonTooltip(hoveredBtn);
+        const lines = buildTowerButtonTooltip(hoveredBtn, gs.skills);
         if (lines) gs.tooltip = { x: mx, y: my, lines };
       }
 
@@ -1024,7 +1066,7 @@ export class Game {
     this.gs.hoveredMapIndex = getHoveredMapIndex(mx, my);
 
     if (this.input.isPressed('Escape') || (mouse.clicked && mx >= 39 && mx <= 184 && my >= 24 && my <= 78)) {
-      this.gs = { state: 'hub' };
+      this.openHub();
       return;
     }
 
@@ -1081,7 +1123,7 @@ export class Game {
         // Check for active save to resume
         const saveData = this.api.progress ? this.api.progress.load('_save_' + mapDef.id) : null;
         if (saveData && !saveData.cleared && saveData.currentWave !== undefined) {
-          this.startGame(mapDef, saveData, result.difficulty);
+          this.startGame(mapDef, saveData, saveData.difficulty ?? result.difficulty, saveData.challenge ?? null);
         } else {
           this.startGame(mapDef, null, result.difficulty);
         }
@@ -1102,10 +1144,8 @@ export class Game {
       if (result === 'restart') {
         this.startGame(this.gs.mapDef, null, this.gs.difficulty || 'medium', this.gs.challenge);
       } else if (result === 'mapSelect') {
-        stopMusic();
         this.openMaps();
       } else if (result === 'exit') {
-        stopMusic();
         this.api.exitToMenu();
       } else if (result && result.challenge) {
         // Start a challenge mode on the same map at the challenge's difficulty
@@ -1126,7 +1166,7 @@ export class Game {
 
     clearCanvas(ctx, config.width, config.height);
 
-    if (gs.state === 'hub' || gs.state === 'campaign') return renderDeck(ctx, gs);
+    if (gs.state === 'hub' || gs.state === 'campaign' || gs.state === 'skills') return renderDeck(ctx, gs);
     if (gs.state === 'editor') return this.editor.render(ctx);
 
     // Map selection screen
@@ -1202,6 +1242,7 @@ export class Game {
 
   pause() {
     this.paused = true;
+    this.music?.stop();
     if (this.input) this.input.disable();
   }
 
@@ -1211,7 +1252,7 @@ export class Game {
   }
 
   destroy() {
-    stopMusic(0.5);
+    this.music?.stop();
     this.editor?.destroy();
     this.canvas?.removeEventListener('pointerdown', this.notePointer);
     this.canvas?.removeEventListener('pointermove', this.notePointer);
@@ -1295,32 +1336,18 @@ export class Game {
         // td-challenge-5 checked via progress data below
       }
 
-      // Map completion counting (uses progress from localStorage)
-      try {
-        const profileId = localStorage.getItem('hugos-arcade-active-profile');
-        if (profileId) {
-          const data = JSON.parse(localStorage.getItem(`hugos-arcade-profile-${profileId}`) || '{}');
-          const progress = data.gameProgress?.['tower-defense'] || {};
-          // Count maps with completed flag
-          const mapIds = ['space-station', 'alien-planet', 'asteroid-field', 'cyberpunk-city',
-                          'crystal-caves', 'frozen-tundra', 'volcanic-core', 'quantum-rift'];
-          const completedMaps = mapIds.filter(id => progress[id]?.completed).length;
-          if (completedMaps >= 3) unlock('td-map-3');
-          if (completedMaps >= 8) unlock('td-map-all');
-
-          // Count completed challenges
-          let totalChallenges = 0;
-          for (const id of mapIds) {
-            const chalData = progress[`${id}_challenges`];
-            if (chalData) {
-              for (const diff of ['easy', 'medium', 'hard']) {
-                if (Array.isArray(chalData[diff])) totalChallenges += chalData[diff].length;
-              }
-            }
-          }
-          if (totalChallenges >= 5) unlock('td-challenge-5');
+      const progress = this.api.progress?.load() ?? {};
+      const completedMaps = ALL_MAPS.filter(({ id }) => progress[id]?.completed).length;
+      if (completedMaps >= 3) unlock('td-map-3');
+      if (completedMaps >= ALL_MAPS.length) unlock('td-map-all');
+      let totalChallenges = 0;
+      for (const { id } of ALL_MAPS) {
+        const challenges = progress[`${id}_challenges`];
+        for (const diff of ['easy', 'medium', 'hard']) {
+          if (Array.isArray(challenges?.[diff])) totalChallenges += challenges[diff].length;
         }
-      } catch { /* ignore localStorage errors */ }
+      }
+      if (totalChallenges >= 5) unlock('td-challenge-5');
     }
 
     // Playstyle (checked anytime)
@@ -1332,6 +1359,10 @@ export class Game {
   serializeGameState() {
     const gs = this.gs;
     return {
+      cleared: false,
+      difficulty: gs.difficulty,
+      challenge: gs.challenge,
+      skillIds: Object.keys(gs.skills),
       lives: gs.lives,
       cash: gs.cash,
       currentWave: gs.currentWave,
@@ -1402,11 +1433,10 @@ export class Game {
       const chalKey = `${mapId}_challenges`;
       const chalProgress = this.api.progress.load(chalKey) || {};
       const diff = gs.difficulty || 'medium';
-      if (!chalProgress[diff]) chalProgress[diff] = [];
-      if (!chalProgress[diff].includes(gs.challenge)) {
-        chalProgress[diff].push(gs.challenge);
+      const completed = chalProgress[diff] ?? [];
+      if (!completed.includes(gs.challenge)) {
+        this.api.progress.save(chalKey, { [diff]: [...completed, gs.challenge] });
       }
-      this.api.progress.save(chalKey, chalProgress);
     }
 
     // Also mark the base difficulty as completed (without difficulty suffix for map select badges)

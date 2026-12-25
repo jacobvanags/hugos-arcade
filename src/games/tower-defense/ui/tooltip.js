@@ -4,6 +4,7 @@
  */
 import { config } from '../config.js';
 import { TOWER_TYPES } from '../data/tower-defs.js';
+import { attackRange, towerDamage } from '../data/skills.js';
 import { roundedRect } from '../../../shared/canvas-utils.js';
 import { ARC_RANGE, CLOUD_LIFE } from '../systems/tower-combos.js';
 import { handleTowerPanelClick } from './tower-panel.js';
@@ -31,7 +32,7 @@ function addComboTip(lines, type) {
 /**
  * Build tooltip lines for a tower button (sidebar hover).
  */
-export function buildTowerButtonTooltip(towerKey) {
+export function buildTowerButtonTooltip(towerKey, skills) {
   const def = TOWER_TYPES[towerKey];
   if (!def) return null;
 
@@ -42,8 +43,8 @@ export function buildTowerButtonTooltip(towerKey) {
   ];
 
   const stats = [];
-  if (def.baseDamage > 0) stats.push(`DMG ${def.baseDamage}`);
-  if (def.baseRange > 0) stats.push(`RNG ${def.baseRange}`);
+  if (def.baseDamage > 0) stats.push(`DMG ${towerDamage(def.baseDamage, skills)}`);
+  if (def.baseRange > 0) stats.push(`RNG ${attackRange(def.baseRange, skills)}`);
   if (def.baseFireRate > 0) stats.push(`${(1 / def.baseFireRate).toFixed(1)}/s`);
   if (stats.length > 0) {
     lines.push({ text: stats.join(' | '), color: '#6a7490', font: '9px monospace' });

@@ -1,6 +1,7 @@
 import { circle, line, roundedRect as box } from '../../../shared/canvas-utils.js';
 import { ARENA_BOSSES, MODE_NAMES, REGIONS, unlockedRegions, missionFor } from '../data/missions.js';
 import { ENEMY_TYPES } from '../data/enemy-defs.js';
+import { BRANCHES, SKILLS, canUnlock, missionSkills, startingBonus } from '../data/skills.js';
 import { ALL_MAPS } from './map-select.js';
 
 const mint = '#61f3c3', sky = '#66d5ff', gold = '#ffce67', ink = '#081223';
@@ -150,10 +151,16 @@ function icon(ctx, kind, x, y, color) {
   ctx.restore();
 }
 
+function skillButton(ctx, gs, x, y) {
+  const points = gs.tree.points;
+  button(ctx, gs, 'skills', points ? `Skill Tree  •  ${points}` : 'Skill Tree', x, y, 158, 50, gold, points > 0);
+}
+
 function hub(ctx, gs, t) {
   space(ctx, t);
   button(ctx, gs, 'exit', '‹  Arcade', 46, 53, 125, 52);
-  button(ctx, gs, 'guide', 'Field guide', 804, 53, 150, 52, mint);
+  skillButton(ctx, gs, 796, 27);
+  button(ctx, gs, 'guide', 'Field guide', 796, 87, 158, 50, mint);
   pip(ctx, 294, 82, t);
   text(ctx, 'ROBOT DEFENSE', 355, 75, 46, white, 'left', 400, 900);
   text(ctx, 'Choose your mission', 357, 115, 19, '#b8dcf1');
@@ -179,13 +186,142 @@ function hub(ctx, gs, t) {
   text(ctx, 'Hold a tower to inspect  •  Open the field guide for tower combos', 500, 668, 15, muted, 'center');
 }
 
+// Small circuit emblems share the same strokes at every canvas scale.
+function skillIcon(ctx, id, x, y, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const stroke = (...coords) => {
+    ctx.beginPath();
+    for (let i = 0; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  };
+  const ring = r => circle(ctx, 0, 0, r, null, color, 2.3);
+  switch (id) {
+    case 'power':
+      stroke(3,-12, -9,2, -1,2, -3,12, 9,-2, 1,-2, 3,-12);
+      break;
+    case 'range':
+      ring(9);
+      for (const d of [-1, 1]) { stroke(0,d*6, 0,d*13); stroke(d*6,0, d*13,0); }
+      break;
+    case 'hunter':
+      stroke(-11,-10, -6,-5, 6,-5, 11,-10, 11,4, 5,10, -5,10, -11,4, -11,-10);
+      stroke(-6,0,-3,2); stroke(6,0,3,2);
+      break;
+    case 'finisher':
+      for (const dy of [-5, 3]) stroke(-10,dy, 0,dy+8, 10,dy);
+      break;
+    case 'hull':
+    case 'shield':
+      stroke(0,-11, 10,-7, 9,3, 5,8, 0,12, -5,8, -9,3, -10,-7, 0,-11);
+      if (id === 'hull') { stroke(-4,0, 4,0); stroke(0,-4, 0,4); }
+      else stroke(-4,0, -1,3, 5,-4);
+      break;
+    case 'drag':
+      stroke(-8,-11, 8,-11, 8,-7, -8,7, -8,11, 8,11, 8,7, -8,-7, -8,-11);
+      break;
+    case 'relay':
+      ring(10); stroke(0,-6, 0,0, 5,3); stroke(-3,-13,3,-13);
+      break;
+    case 'funds': ring(12); text(ctx, '$', 0, 1, 18, color, 'center'); break;
+    case 'bonus':
+      for (const dy of [-5, 1, 7]) stroke(-11,dy, 0,dy+5, 11,dy);
+      stroke(-11,-5, 0,-11, 11,-5);
+      break;
+    case 'rush':
+      for (const dx of [-10, 1]) stroke(dx,-9, dx+9,0, dx,9, dx,-9);
+      break;
+    case 'salvage':
+      stroke(-10,-10, -10,4, -5,10, 5,10, 10,4, 10,-10, 4,-10, 4,3, -4,3, -4,-10, -10,-10);
+      stroke(-10,-4,-4,-4); stroke(4,-4,10,-4);
+      break;
+  }
+  ctx.restore();
+}
+
+function skillTree(ctx, gs, t) {
+  space(ctx, t);
+  const { tree, selected, confirm } = gs;
+  const owns = id => tree.owned.includes(id);
+  button(ctx, gs, 'back', '‹  Back', 40, 30, 132, 50);
+  text(ctx, 'Skill Tree', 500, 47, 37, white, 'center');
+  text(ctx, `${tree.points} skill point${tree.points === 1 ? '' : 's'} available`, 500, 87, 19, gold, 'center');
+  if (tree.owned.length) button(ctx, gs, 'resetSkills', confirm ? 'Cancel' : 'Free reset', 820, 30, 140, 50, '#ffaea0');
+  else text(ctx, 'Free resets', 952, 55, 16, muted, 'right');
+
+  BRANCHES.forEach(({ name, color, skills }, col) => {
+    const cx = 190 + col * 310;
+    text(ctx, name.toUpperCase(), cx, 137, 18, color, 'center');
+    for (const side of [-1, 1]) {
+      line(ctx, cx + side * 77, 137, cx + side * 129, 137, color + '70', 2);
+      circle(ctx, cx + side * 129, 137, 3, color);
+    }
+    const nodes = [[cx, 166, 174], [cx - 75, 293, 139], [cx + 75, 293, 139], [cx, 420, 174]];
+    for (const [from, to] of [[0, 1], [0, 2], [1, 3], [2, 3]]) {
+      const [x, y] = nodes[from], [end, bottom] = nodes[to];
+      const lit = owns(skills[from].id);
+      const wire = lit ? color : '#435774';
+      const mid = bottom - 19;
+      line(ctx, x, y + 87, x, mid, wire, 3);
+      line(ctx, x, mid, end, mid, wire, 3);
+      line(ctx, end, mid, end, bottom, wire, 3);
+      circle(ctx, (x + end) / 2, mid, 4, wire);
+    }
+    skills.forEach((skill, i) => {
+      const [x, y, w] = nodes[i];
+      const rect = { action: `skill:${skill.id}`, x: x - w / 2, y, w, h: 89 };
+      gs.buttons.push(rect);
+      const active = skill === selected && !confirm;
+      const hover = contains(rect, gs.mx, gs.my);
+      const learned = owns(skill.id), locked = !skill.requires.every(owns);
+      const accent = locked ? '#91a6c0' : color;
+      if (active) box(ctx, rect.x - 5, y - 5, w + 10, 99, 18, color + '28', color, 2);
+      box(ctx, rect.x, y, w, 89, 14, '#0e1a30');
+      box(ctx, rect.x, y, w, 89, 14, color + (learned ? '32' : hover || active ? '22' : '06'),
+        hover ? white : learned || active ? color : locked ? '#3d506a' : color + 'aa', hover ? 2 : 1.5);
+      skillIcon(ctx, skill.id, x, y + 22, accent);
+      text(ctx, skill.title, x, y + 49, 17, locked ? muted : white, 'center', w - 10);
+      const status = learned ? '✓ Active' : `${skill.cost} pt${skill.cost > 1 ? 's' : ''}`;
+      text(ctx, status, x, y + 72, 15, learned ? mint : accent, 'center');
+      if (locked) {
+        const lx = rect.x + w - 19;
+        box(ctx, lx - 4, y + 11, 8, 11, 4, null, accent, 2);
+        box(ctx, lx - 6, y + 16, 12, 9, 2, accent);
+      }
+    });
+  });
+
+  const color = confirm ? '#ffaea0' : selected.color;
+  box(ctx, 40, 538, 920, 114, 18, '#101f36', color + 'aa', 1.5);
+  const missing = selected.requires.filter(id => !owns(id)).map(id => SKILLS.find(s => s.id === id).title);
+  const ready = canUnlock(tree, selected);
+  const hint = missing.length ? `Unlock ${missing.join(' and ')} first.` :
+    owns(selected.id) ? 'Active in new missions.' : 'Earn 1 point for each new Campaign star.';
+  text(ctx, confirm ? 'Reset all skills?' : selected.title, 68, 564, 22, color);
+  text(ctx, confirm ? `Get all ${tree.total} points back. You keep your stars.` : selected.effect, 68, 595, 18, white, 'left', 600, 500);
+  text(ctx, gs.saveError ? 'Could not save. Try again.' : confirm ? 'Saved battles keep their current skills.' : hint,
+    68, 625, 16, gs.saveError ? '#ffaea0' : muted);
+  if (confirm) button(ctx, gs, 'refund', 'Confirm reset', 696, 565, 238, 60, color, true);
+  else if (ready) button(ctx, gs, 'unlock', `Unlock  •  ${selected.cost} pt${selected.cost > 1 ? 's' : ''}`, 696, 565, 238, 60, color, true);
+  else {
+    const status = owns(selected.id) ? '✓ Unlocked' : missing.length ? 'Locked' : `Need ${selected.cost - tree.points} more`;
+    text(ctx, status, 815, 595, 20, owns(selected.id) ? mint : muted, 'center');
+  }
+  text(ctx, 'Skills apply to new Campaign, Quick Battle, Classic, Endless and Boss Arena runs. Challenges stay unchanged.',
+    500, 676, 15, muted, 'center', 920, 500);
+}
+
 function campaign(ctx, gs, t) {
   space(ctx, t);
   button(ctx, gs, 'back', '‹  Missions', 44, 33, 144, 50);
   text(ctx, 'Campaign  /  The lost signal', 500, 53, 30, white, 'center');
   const unlocked = unlockedRegions(gs.stars);
   const clears = REGIONS.filter(({ map }) => gs.stars[map] > 0).length;
-  text(ctx, `${clears} of 8 rescued`, 952, 55, 17, mint, 'right');
+  text(ctx, `${clears} of 8 rescued`, 500, 85, 16, mint, 'center');
+  skillButton(ctx, gs, 794, 33);
   const coords = REGIONS.map((_, i) => [53 + (i < 4 ? i : 7 - i) * 231, i < 4 ? 112 : 268]);
   for (let i = 1; i < coords.length; i++) {
     const [x, y] = coords[i], [px, py] = coords[i - 1];
@@ -214,7 +350,8 @@ function campaign(ctx, gs, t) {
   pip(ctx, 122, 482, t, 0.92);
   text(ctx, region.title, 187, 463, 26);
   paragraph(ctx, region.brief, 187, 503, 495);
-  text(ctx, `${mission.waves.length} waves  •  $${mission.cash}  •  ${mission.lives} lives`, 914, 465, 16, muted, 'right');
+  const bonus = startingBonus(missionSkills(gs.tree.owned));
+  text(ctx, `${mission.waves.length} waves  •  $${mission.cash + bonus.cash}  •  ${mission.lives + bonus.lives} lives`, 914, 465, 16, muted, 'right');
   button(ctx, gs, 'launch', 'Defend  ›', 706, 493, 208, 62, mint, true);
   line(ctx, 82, 570, 914, 570, '#345170');
   text(ctx, `BOSS  /  ${boss.name}`, 85, 600, 17, gold);
@@ -293,6 +430,7 @@ function result(ctx, gs) {
   if (story && won) {
     text(ctx, '★'.repeat(gs.rating), 500, 331, 29, gold, 'center');
     paragraph(ctx, REGIONS[gs.chapter].ending, 212, 377, 576, 18, white);
+    if (gs.pointsEarned) text(ctx, `+${gs.pointsEarned} skill point${gs.pointsEarned === 1 ? '' : 's'}  •  Spend in the Skill Tree`, 500, 441, 18, gold, 'center');
   } else {
     const note = gs.mode === 'endless' ? `Best on this map: ${gs.endlessBest} waves` :
       custom ? 'Return to the workshop to change the map or waves.' :
@@ -310,6 +448,7 @@ export function renderDeck(ctx, gs) {
   const t = performance.now() / 1000;
   if (gs.state === 'hub') hub(ctx, gs, t);
   else if (gs.state === 'campaign') campaign(ctx, gs, t);
+  else if (gs.state === 'skills') skillTree(ctx, gs, t);
   if (gs.dialog || gs.gameResult) {
     ctx.fillStyle = 'rgba(2, 7, 20, 0.79)';
     ctx.fillRect(0, 0, 1000, 700);

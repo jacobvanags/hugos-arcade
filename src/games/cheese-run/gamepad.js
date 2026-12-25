@@ -25,6 +25,10 @@ export function updateCheesePad(game, { held, pressed, move, horizontal }) {
   else if (pressed.a) key = 'Enter';
   else if (state === 'paused' && pressed.start) key = 'KeyP';
   else if (state === 'map' && pressed.y) key = 'KeyH';
+  else if (state === 'map' && pressed.x) key = 'KeyE';
+  else if (state === 'hideout' && game.hideout?.shop && (pressed.lb || pressed.rb)) {
+    key = pressed.lb ? 'PageUp' : 'PageDown';
+  }
   else if ((state === 'map' || state === 'paused') && pressed.rb) key = 'KeyF';
   else if (state === 'map' && pressed.lb) {
     game.setDifficulty(difficulties[(difficulties.indexOf(game.difficulty) + 1) % difficulties.length]);

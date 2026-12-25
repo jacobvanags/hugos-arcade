@@ -38,6 +38,13 @@ icon next to the name to choose Icon.png.
 
 Saves and updates
 The Deck saves separately from the iPad under ~/.config/hugos-arcade/
-by default. No Steam Cloud or automatic updates. Quit the app before
-replacing the AppImage with a new one in the same folder. Recheck the
-executable permission. Do not delete the configuration folder.
+by default. There is no Steam Cloud sync. Keep the configuration folder.
+
+Starting with 2.2.0, launch the arcade on any internet connection to
+get new games and improvements automatically. On slow connections,
+updates finish in the background and apply next launch. You can still
+play offline. You do not need to be on the same Wi-Fi as the developer.
+
+Upgrading from 2.0 or 2.1? Quit the arcade, replace the AppImage once
+in the same folder with the exact same filename, and recheck "Is executable".
+Leave your existing Steam shortcut and artwork in place.

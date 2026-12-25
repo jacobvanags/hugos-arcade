@@ -2,8 +2,10 @@ import { renderPlayer } from './player-renderer.js';
 import { touch } from './ui.js';
 import { DECK } from '../../../shared/gamepad.js';
 import { itemStatus, secretHint } from '../systems/hideout-system.js';
+import { levels } from '../data/levels.js';
 import {
-  shelves, chestReward, stations, contains, backButton,
+  shelves, chestReward, stashReward, stations, contains, backButton,
+  shopPage, prevPage, nextPage, modLimit, modNames, modSlotButton,
   stationButton, actionButton, tabButton, itemButton,
 } from '../data/shop.js';
 
@@ -385,6 +387,99 @@ function lamp(c, t) {
   box(c, -20, -133, 4, 26, 2, '#ffffe2ad');
 }
 
+const placements = {
+  books: [107, 417, .72], aquarium: [704, 411, .9], pillow: [132, 322, .53],
+  portrait: [385, 102, .62], kite: [272, 155, .95], ball: [93, 478, .77],
+  train: [634, 492, 1], bonsai: [147, 232, .62], banner: [649, 103, 1.6],
+  radio: [477, 190, .51],
+};
+
+// Same artwork for the shop shelf and the placed object.
+function decoration(c, id, t) {
+  const teal = '#39b3a3', red = '#e45054';
+  switch (id) {
+    case 'books':
+      for (const [i, color] of [red, teal, gold].entries()) {
+        const x = i * 5 - 43, y = 12 - i * 19;
+        box(c, x, y, 76, 19, 5, color, ink, 3);
+        box(c, x + 9, y + 5, 65, 9, 2, cream);
+      }
+      break;
+    case 'aquarium': {
+      box(c, -49, -31, 98, 65, 12, '#53cce5', ink, 4);
+      box(c, -51, -36, 102, 9, 4, teal, ink, 3);
+      for (let i = 0; i < 9; i++) oval(c, i * 10 - 40, 26, 6, 5, i % 2 ? gold : '#eb9562');
+      for (let i = 0; i < 3; i++) oval(c, 31, 13 - (t * 19 + i * 14) % 36, 3, 3, null, cream, 1.5);
+      c.translate(Math.sin(t * 2) * 17, 0);
+      path(c, [-9,0,-24,-10,-24,10], red, ink);
+      oval(c, 0, 0, 16, 11, '#ff9c33', ink);
+      oval(c, 8, -2, 3, 3, ink);
+      break;
+    }
+    case 'pillow':
+      c.beginPath();
+      c.moveTo(0, 35);
+      c.bezierCurveTo(-85, -16, -20, -58, 0, -19);
+      c.bezierCurveTo(20, -58, 85, -16, 0, 35);
+      finish(c, '#ff7d98', ink, 4);
+      star(c, -17, -13, 10);
+      break;
+    case 'portrait':
+      box(c, -44, -40, 88, 80, 6, gold, ink, 4);
+      box(c, -36, -32, 72, 64, 3, '#367877', ink);
+      c.scale(1.7, 1.7);
+      cheese(c, 0, 0);
+      break;
+    case 'kite':
+      path(c, [0,21,11,32,3,45], null, cream, 3);
+      path(c, [0,-43,29,-15,0,24,-29,-15], gold, ink, 3);
+      path(c, [0,-43,0,-15,-29,-15], red);
+      path(c, [0,24,0,-15,29,-15], teal);
+      path(c, [2,28,18,36,18,28,2,36], red, ink);
+      break;
+    case 'ball':
+      oval(c, 0, 0, 38, 38, cream, ink, 4);
+      for (const color of [red, teal, gold]) {
+        c.rotate(tau / 3);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, 36, 0, 1.1);
+        finish(c, color);
+      }
+      oval(c, 0, 0, 9, 9, cream, ink);
+      break;
+    case 'train':
+      box(c, -48, -29, 39, 49, 5, teal, ink, 3);
+      box(c, -40, -21, 22, 19, 3, cream, ink);
+      box(c, 18, -27, 15, 26, 3, gold, ink, 3);
+      box(c, -12, -9, 59, 29, 7, red, ink, 3);
+      for (const x of [-29, 4, 32]) oval(c, x, 21, 12, 12, ink, gold, 4);
+      break;
+    case 'bonsai':
+      path(c, [-4,20,6,0,-9,-21], null, '#854a32', 10);
+      for (const [x, y] of [[-20,-10],[13,-16],[-5,-30]]) oval(c, x, y, 22, 13, y === -30 ? '#a8dd68' : '#57ae67', ink, 3);
+      path(c, [-38,15,38,15,27,41,-27,41], red, ink, 3);
+      star(c, 0, 27, 9, gold);
+      break;
+    case 'banner':
+      path(c, [-55,-15,0,-6,55,-15], null, ink, 4);
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 21, y = -6 - Math.abs(i) * 3;
+        path(c, [x-10,y,x+10,y,x,y+24], i % 2 ? teal : red, ink);
+        star(c, x, y + 8, 5, gold);
+      }
+      break;
+    case 'radio':
+      path(c, [26,-20,42,-44], null, ink, 4);
+      box(c, -44, -29, 88, 63, 10, red, ink, 4);
+      oval(c, -16, 2, 20, 20, '#664355', ink, 3);
+      for (let y = -8; y <= 12; y += 5) path(c, [-31,y,-1,y], null, cream);
+      box(c, 10, -16, 25, 12, 3, gold, ink);
+      oval(c, 22, 12, 10, 10, cream, ink);
+      break;
+  }
+}
+
 function renderRoom(c, game) {
   const { hideout: room, home } = game;
   const { time: t, mouse, nap, fire } = room;
@@ -399,6 +494,12 @@ function renderRoom(c, game) {
     if (id === 'rug') { c.translate(383, 456); rug(c); }
     if (id === 'plant') { c.translate(256, 389); fern(c, t); }
     if (id === 'lamp') { c.translate(508, 382); lamp(c, t); }
+    if (placements[id]) {
+      const [x, y, scale] = placements[id];
+      c.translate(x, y);
+      c.scale(scale, scale);
+      decoration(c, id, t);
+    }
     c.restore();
   }
   const player = { ...room.mousePlayer, hat: home.hat, outfit: home.outfit, pet: home.pet, clock: t, animTime: t };
@@ -432,7 +533,7 @@ function renderRoom(c, game) {
   if (!touch) text(c, DECK ? '← →  Move' : '← →  Move   ·   Enter  Use', 656, 576, 16, gold, 248);
 }
 
-function modArt(c, id) {
+function modArt(c, { id, symbol }) {
   const color = { rapid: '#4fe3de', power: '#ff735b', spread: gold }[id];
   for (const a of [0, Math.PI / 4, Math.PI / 2, Math.PI * 0.75]) {
     c.save();
@@ -442,6 +543,19 @@ function modArt(c, id) {
   }
   oval(c, 0, 0, 38, 38, '#b6d6d9', ink, 4);
   oval(c, 0, 0, 31, 31, '#34425d', ink, 3);
+  if (symbol) {
+    const tint = ['heart', 'guard'].includes(id) ? '#ff97ac' :
+      ['cheese', 'prize', 'points'].includes(id) ? gold : '#81ffed';
+    if (id === 'cheese') {
+      c.translate(0, -11);
+      c.scale(.75, .75);
+      cheese(c, 0, 0);
+      text(c, symbol, 0, 30, 29, tint);
+    } else if (id === 'prize') {
+      path(c, [-17,-16,-9,-10,0,-20,9,-10,17,-16,12,-2,-12,-2], gold);
+      text(c, symbol, 0, 12, 21, tint);
+    } else text(c, symbol, 0, 0, symbol.length === 1 ? 39 : 29, tint, 48);
+  }
   if (id === 'rapid') path(c, [3, -25, -17, 4, -3, 4, -7, 25, 17, -5, 3, -5, 12, -25], color, ink);
   if (id === 'power') {
     path(c, [0, -24, 20, 0, 0, 24, -20, 0], color, ink, 3);
@@ -458,19 +572,20 @@ function modArt(c, id) {
 
 function paperArt(c, item) {
   c.rotate(-0.12);
-  if (item.start !== undefined) {
+  if (item.start !== undefined || item.spot) {
     path(c, [-51, -29, -18, -41, 16, -30, 50, -40, 50, 30, 16, 39, -18, 29, -51, 39], '#ffe8a7', ink, 4);
     path(c, [-18, -39, 16, -29, 16, 38, -18, 28], '#e4bf79');
     c.setLineDash([4, 6]);
     path(c, [-40, 21, -29, -10, -8, 12, 14, 9, 33, -14], null, '#915331', 3);
     c.setLineDash([]);
     for (const d of [-1, 1]) path(c, [32 - 9 * d, -23, 32 + 9 * d, -6], null, '#d74238', 6);
-    oval(c, -33, -21, 12, 12, ['#e2784d', '#3f9b74', '#6788dc'][item.start / 6], ink);
-    star(c, -33, -21, 9);
+    oval(c, -33, -21, 13, 13, item.spot ? '#286967' : ['#e2784d', '#3f9b74', '#6788dc'][item.start / 6], ink);
+    if (item.spot) text(c, String(item.level + 1), -33, -20, 15);
+    else star(c, -33, -21, 9);
   } else {
     path(c, [-44, -14, 0, -43, 44, -14, 44, 34, -44, 34], '#ce8147', ink, 3);
     box(c, -35, -27, 70, 51, 4, cream, ink, 3);
-    text(c, '?', 0, -9, 39, '#b04145', 50, true);
+    text(c, item.heart ? '♥' : '?', 0, -9, 35, '#b04145', 50, true);
     path(c, [-44, -13, 0, 10, 44, -13, 44, 35, -44, 35], '#f4c173', ink, 3);
     oval(c, 0, 12, 15, 15, '#b53445', ink, 2.5);
     text(c, String(item.level + 1), 0, 13, 16);
@@ -485,11 +600,31 @@ function preview(c, room, item, slot) {
     c.scale(pet ? 2.8 : 2.7, pet ? 2.8 : 2.7);
     renderPlayer(c, { ...room.mousePlayer, facing: 1, vx: 0, clock: t,
       [slot]: item.id, petX: -25, petY: -7 });
-  } else if (slot === 'mod') modArt(c, item.id);
+  } else if (slot === 'mod') modArt(c, item);
   else if (slot === 'maps' || slot === 'hints') paperArt(c, item);
+  else if (placements[item.id]) decoration(c, item.id, t);
   else if (item.id === 'rug') { c.scale(0.42, 0.58); rug(c); }
   else if (item.id === 'lamp') { c.translate(0, 49); c.scale(0.66, 0.66); lamp(c, t); }
   else { c.translate(0, 46); c.scale(0.9, 0.9); fern(c, t); }
+}
+
+function renderModSlots(c, mods, mouse, detail, status) {
+  const hint = status.full
+    ? status.owned ? 'Unequip a mod to make room.' : 'Buying won’t replace your mods.'
+    : status.active ? 'Unequip to free a slot.' : 'Combine up to three mods.';
+  text(c, detail, 284, 420, 19, cream, 468);
+  text(c, `${mods.length}/${modLimit} equipped   ·   ${hint}`, 284, 444, 15, gold, 468);
+  for (let i = 0; i < modLimit; i++) {
+    const rect = modSlotButton(i);
+    const { x, y, w, h } = rect;
+    const id = mods[i];
+    const hover = id && contains(rect, mouse);
+    box(c, x, y, w, h, 12, id ? hover ? '#37837a' : '#215758' : '#432731', hover ? cream : id ? '#80d5af' : '#a97150', 2);
+    if (id) {
+      text(c, modNames[id], x + 66, y + h / 2, 15, cream, 116);
+      text(c, '×', x + w - 17, y + h / 2, 21, '#aef5cc');
+    } else text(c, 'Empty', x + w / 2, y + h / 2, 15, '#dcb692');
+  }
 }
 
 function renderShop(c, game) {
@@ -504,11 +639,12 @@ function renderShop(c, game) {
     button(c, rect, title, tab === i, contains(rect, mouse));
   });
   const { items, slot } = shelves[tab];
-  items.forEach((item, i) => {
-    const rect = itemButton(i, items.length);
+  const view = shopPage(tab, room.item);
+  view.items.forEach((item, i) => {
+    const rect = itemButton(i, view.items.length);
     const { x, y, w, h } = rect;
     const center = x + w / 2;
-    const selected = i === room.item;
+    const selected = view.start + i === room.item;
     const { active, owned, solved } = itemStatus(game, slot, item);
     const border = selected ? gold : contains(rect, mouse) ? cream : '#98613d';
     box(c, x, y + 6, w, h, 20, ink);
@@ -535,35 +671,46 @@ function renderShop(c, game) {
   });
   const item = items[room.item];
   const status = itemStatus(game, slot, item);
-  const blocked = status.solved || (!status.owned && status.short > 0);
+  const blocked = status.solved || (status.owned ? status.full : status.short > 0);
   let detail = item.detail;
   let subtitle = 'Buy once. Switch any time.';
-  if (slot === 'maps') {
+  if (slot === 'pet') subtitle = item.tip;
+  if (item.spot) {
+    detail = `Level ${item.level + 1}  ·  ${levels[item.level].name}`;
+    subtitle = home.found.includes(item.id) ? 'Bonus chest collected!' :
+      `Follow the gold arrow for ${stashReward} cheese. Once only.`;
+  } else if (slot === 'maps') {
     const count = home.found.filter(index => index >= item.start && index < item.start + 6).length;
     detail = `Levels ${item.start + 1}–${item.start + 6}  ·  ${count} of 6 chests found`;
     subtitle = `Follow the gold arrow. Each chest pays ${chestReward} cheese once.`;
   }
-  if (slot === 'hints') {
+  if (item.heart) {
+    detail = `Level ${item.level + 1}  ·  Track the hidden heart`;
+    subtitle = status.owned ? item.detail : 'A blue arrow points to a heart on every run.';
+  } else if (slot === 'hints') {
     detail = `Level ${item.level + 1}  ·  ${item.name}`;
     subtitle = status.solved ? 'You already found this secret.' : 'Follow the blue clue to the secret door.';
   }
   box(c, 32, 394, 736, 122, 20, wash(c, 394, 122, '#754637', '#502e34'), ink, 4);
   box(c, 38, 400, 724, 110, 16, null, '#dc985a', 1.5);
-  c.save();
-  c.translate(98, 452);
-  c.scale(0.76, 0.76);
-  merchant(c, t);
-  c.restore();
-  text(c, detail, 334, 438, 19, cream, 383);
-  text(c, subtitle, 334, 473, 16, gold, 383);
-  button(c, actionButton, status.label, !blocked, contains(actionButton, mouse), blocked);
-  if (room.messageTime > 0) {
-    text(c, room.message, 400, 558, 22, gold);
+  if (slot === 'mod') {
+    renderModSlots(c, home.mods, mouse, detail, status);
   } else {
-    text(c, DECK ? '↑ ↓  Category       ← →  Item       A  Select       B  Room' :
-      touch ? 'Tap an item to try it on or see what it does.' :
-      '↑ ↓  Category       ← →  Item       Enter  Select       Esc  Room', 400, 558, 17, cream, 740);
+    c.save();
+    c.translate(98, 452);
+    c.scale(0.76, 0.76);
+    merchant(c, t);
+    c.restore();
+    text(c, detail, 334, 438, 19, cream, 383);
+    text(c, subtitle, 334, 473, 16, gold, 383);
   }
+  button(c, actionButton, status.label, !blocked, contains(actionButton, mouse), blocked);
+  button(c, prevPage, DECK ? 'LB  ‹' : '‹  Prev', false, contains(prevPage, mouse));
+  button(c, nextPage, DECK ? '›  RB' : 'Next  ›', false, contains(nextPage, mouse));
+  text(c, `${shelves[tab].title}   ·   ${view.page + 1} / ${view.pages}`, 400, 546, 19, gold);
+  const help = touch ? 'Tap a card to preview it.' :
+    `↑ ↓ Category    ← → Item    ${DECK ? 'A' : 'Enter'} Select    ${DECK ? 'B' : 'Esc'} Room`;
+  text(c, room.messageTime > 0 ? room.message : help, 400, 574, 16, cream, 460);
 }
 
 export function renderHideout(ctx, game) {
@@ -585,7 +732,7 @@ function marker(c, camera, target, t, clue) {
     const cx = camera.x + 400 + dir * 336;
     const cy = camera.y + (clue ? 148 : 106);
     box(c, cx - 52, cy - 15, 104, 30, 15, '#271931ed', tint);
-    text(c, clue ? 'Clue' : 'Chest', cx - dir * 10, cy + 1, 15, tint);
+    text(c, target.heart ? 'Heart' : clue ? 'Clue' : 'Chest', cx - dir * 10, cy + 1, 15, tint);
     path(c, [cx + dir * 27, cy - 8, cx + dir * 40, cy, cx + dir * 27, cy + 8], tint);
     return;
   }
@@ -619,7 +766,7 @@ function chest(c, cache, t) {
     c.globalAlpha = Math.min(1, (1.75 - elapsed) * 3);
     const y = -41 - elapsed * 22;
     box(c, -57, y - 15, 114, 30, 15, ink, gold);
-    text(c, `+${chestReward} cheese`, 0, y + 1, 17, gold);
+    text(c, `+${cache.reward} cheese`, 0, y + 1, 17, gold);
     for (let i = 0; i < 8; i++) {
       const a = i * tau / 8;
       star(c, 39 * Math.cos(a) * elapsed, y + 22 * Math.sin(a) * elapsed, 4, gold);
@@ -632,13 +779,11 @@ function chest(c, cache, t) {
 export function renderTreasure(ctx, game) {
   const { camera, treasure, levelTime } = game;
   const hint = secretHint(game);
-  if (!hint && !treasure) return;
+  if (!hint && !game.caches?.length) return;
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
-  if (treasure && treasure.index === game.currentLevelIdx) {
-    chest(ctx, treasure, levelTime);
-    if (!treasure.open) marker(ctx, camera, treasure, levelTime, false);
-  }
+  for (const cache of game.caches) chest(ctx, cache, levelTime);
+  if (treasure) marker(ctx, camera, treasure, levelTime, false);
   if (hint) marker(ctx, camera, hint, levelTime, true);
   ctx.restore();
 }

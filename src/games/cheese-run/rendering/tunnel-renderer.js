@@ -1,592 +1,178 @@
 import { config } from '../config.js';
-import { drawText } from '../../../shared/canvas-utils.js';
+import { renderPlayer } from './player-renderer.js';
+import { renderScenery } from './scenery.js';
+import { drawDoor, passageStyle } from './secret-door.js';
+import { box, glint, glow, ink, line, oval, shape } from './sprites.js';
+import { label } from './ui.js';
 
-const W = config.width;
-const H = config.height;
+const { width: W, height: H } = config;
+const floor = 426;
 
-/**
- * Renders the tunnel transition — a lit tunnel with a torch/light effect.
- * @param {string} theme — 'kitchen', 'garden', or 'warehouse'
- * @param {number} progress — 0..1 through the tunnel
- * @param {number} totalTime — for animations
- */
-export function renderTunnel(ctx, theme, progress, totalTime) {
-  // ─── Background darkness ───
-  ctx.fillStyle = '#050508';
-  ctx.fillRect(0, 0, W, H);
+function arch(ctx, visual, t) {
+  const { wall, trim, light } = passageStyle(visual);
+  const square = visual === 'hotel' || visual === 'securityDoor';
+  const opening = square
+    ? 'M32 402 V175 L88 119 H232 L288 175 V402'
+    : 'M32 402 V242 A128 128 0 0 1 288 242 V402';
+  const roof = square
+    ? 'M0 0 H320 V402 H288 V175 L232 119 H88 L32 175 V402 H0Z'
+    : 'M0 0 H320 V402 H288 V242 A128 128 0 0 0 32 242 V402 H0Z';
+  shape(ctx, roof, wall);
+  shape(ctx, opening, null, ink, 22);
+  shape(ctx, opening, null, trim, 12);
+  shape(ctx, opening, null, wall, 6);
+  shape(ctx, 'M141 98 H179 L171 139 H149Z', trim, ink, 4);
+  shape(ctx, 'M160 104 L166 116 L160 130 L154 116Z', light);
 
-  // Tunnel narrows slightly in the middle for depth
-  const wallClose = 0.15 + Math.sin(progress * Math.PI) * 0.06;
-  const wallTop = H * wallClose;
-  const wallBot = H * (1 - wallClose);
-  const tunnelH = wallBot - wallTop;
-
-  // Mouse position (used for light source)
-  const mouseX = 100 + progress * 600;
-  const mouseY = wallTop + tunnelH * 0.65;
-
-  // Theme-specific tunnel rendering (walls, floor, ceiling, details)
-  switch (theme) {
-    case 'kitchen': renderKitchenTunnel(ctx, wallTop, tunnelH, progress, totalTime); break;
-    case 'garden':  renderGardenTunnel(ctx, wallTop, tunnelH, progress, totalTime); break;
-    case 'warehouse': renderWarehouseTunnel(ctx, wallTop, tunnelH, progress, totalTime); break;
+  // The pillar centred on each seam also hides the join with the previous arch.
+  box(ctx, -24, 79, 48, 328, wall, 4, ink, 5);
+  for (const x of [-15, 15]) line(ctx, x, 108, x, 363, trim, 3);
+  for (const y of [86, 106, 354, 373]) box(ctx, -34, y, 68, 16, trim, 5, ink, 4);
+  if (visual === 'gardenDoor') {
+    for (let i = 0; i < 8; i++) {
+      const d = i % 2 ? -1 : 1;
+      oval(ctx, 22 * d, 136 + 25 * i, 12, 26, '#468563', ink, 3, d * .85);
+    }
+  } else if (visual === 'mansion') {
+    shape(ctx, 'M-30 116 H30 V338 L0 312 L-30 338Z', '#9e305b', ink, 4);
+    shape(ctx, 'M-21 122 V317 L0 299 L21 317 V122', null, trim, 3);
+  } else if (visual === 'hotel') {
+    shape(ctx, 'M-19 156 L0 129 L19 156 V291 L0 331 L-19 291Z', ink, trim, 3);
+  } else if (visual === 'securityDoor') {
+    for (const y of [142, 158, 286, 302, 318]) box(ctx, -12, y, 24, 7, ink, 3);
   }
-
-  // ─── Mouse character running ───
-  renderTunnelMouse(ctx, progress, mouseY, totalTime);
-
-  // ─── Torch/light cone — illuminates outward from mouse ───
-  // Flickering radius
-  const flicker = Math.sin(totalTime * 6) * 8 + Math.sin(totalTime * 13) * 4;
-  const lightR = 180 + flicker;
-
-  // Warm glow around the mouse
-  const glow = ctx.createRadialGradient(mouseX + 15, mouseY - 5, 10, mouseX + 15, mouseY - 5, lightR);
-  glow.addColorStop(0, 'rgba(255,200,100,0.25)');
-  glow.addColorStop(0.3, 'rgba(255,160,60,0.12)');
-  glow.addColorStop(0.7, 'rgba(255,120,30,0.04)');
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-
-  // ─── Darkness overlay — everything far from the light is dark ───
-  // Instead of a simple vignette, darkness radiates from mouse position
-  const darkGrad = ctx.createRadialGradient(mouseX + 15, mouseY - 5, lightR * 0.6, mouseX + 15, mouseY - 5, lightR * 1.8);
-  darkGrad.addColorStop(0, 'rgba(0,0,0,0)');
-  darkGrad.addColorStop(0.5, 'rgba(0,0,0,0.5)');
-  darkGrad.addColorStop(1, 'rgba(0,0,0,0.85)');
-  ctx.fillStyle = darkGrad;
-  ctx.fillRect(0, 0, W, H);
-
-  // Extra darkness at far edges of the screen
-  const edgeDark = ctx.createLinearGradient(0, 0, W, 0);
-  const leftDist = Math.max(0, 1 - mouseX / 250);
-  const rightDist = Math.max(0, 1 - (W - mouseX) / 250);
-  edgeDark.addColorStop(0, `rgba(0,0,0,${0.6 + leftDist * 0.3})`);
-  edgeDark.addColorStop(Math.max(0.01, (mouseX - 150) / W), 'rgba(0,0,0,0)');
-  edgeDark.addColorStop(Math.min(0.99, (mouseX + 200) / W), 'rgba(0,0,0,0)');
-  edgeDark.addColorStop(1, `rgba(0,0,0,${0.6 + rightDist * 0.3})`);
-  ctx.fillStyle = edgeDark;
-  ctx.fillRect(0, 0, W, H);
-
-  // ─── Entry/exit fade ───
-  if (progress < 0.15) {
-    ctx.fillStyle = `rgba(0,0,0,${1 - progress / 0.15})`;
-    ctx.fillRect(0, 0, W, H);
-  } else if (progress > 0.85) {
-    ctx.fillStyle = `rgba(255,255,255,${(progress - 0.85) / 0.15 * 0.8})`;
-    ctx.fillRect(0, 0, W, H);
-  }
+  glow(ctx, 0, 216, 107 + Math.sin(t * 5) * 5, light + '75');
+  box(ctx, -21, 177, 42, 74, ink, 20, trim, 4);
+  box(ctx, -12, 186, 24, 56, light, 12);
+  glint(ctx, 0, 214, 14);
 }
 
-// ─── Kitchen tunnel: dark mousehole with wooden walls, cobwebs, dripping pipes ────
-
-function renderKitchenTunnel(ctx, wallTop, tunnelH, progress, t) {
-  const scrollX = progress * 2000;
-
-  // Ceiling — dark brown wood
-  ctx.fillStyle = '#2a1a0e';
-  ctx.fillRect(0, 0, W, wallTop);
-  // Floor — slightly lighter
-  ctx.fillStyle = '#2e1c10';
-  ctx.fillRect(0, wallTop + tunnelH, W, H);
-
-  // ─── Ceiling planks ───
-  ctx.strokeStyle = 'rgba(120,80,40,0.4)';
-  ctx.lineWidth = 1;
-  for (let y = wallTop - 35; y < wallTop; y += 7) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
+function corridor(ctx, visual, scroll, t) {
+  const { wall, trim, light } = passageStyle(visual);
+  for (let x = -scroll % 320; x < W + 50; x += 320) {
+    ctx.save();
+    ctx.translate(x, 0);
+    arch(ctx, visual, t);
+    ctx.restore();
   }
-  // Ceiling edge — bottom lip
-  ctx.fillStyle = '#3a2815';
-  ctx.fillRect(0, wallTop - 4, W, 4);
-
-  // ─── Floor planks ───
-  ctx.fillStyle = '#33230f';
-  ctx.fillRect(0, wallTop + tunnelH, W, 10);
-  ctx.strokeStyle = 'rgba(100,70,30,0.5)';
-  ctx.lineWidth = 1;
-  for (let x = -scrollX % 48; x < W; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, wallTop + tunnelH);
-    ctx.lineTo(x, wallTop + tunnelH + 35);
-    ctx.stroke();
-  }
-  // Floor top edge
-  ctx.fillStyle = '#3e2c18';
-  ctx.fillRect(0, wallTop + tunnelH, W, 3);
-  // Floor grain lines
-  ctx.strokeStyle = 'rgba(80,55,25,0.3)';
-  for (let y = wallTop + tunnelH + 4; y < wallTop + tunnelH + 30; y += 8) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
-  // ─── Tunnel interior — gradient from walls to open space ───
-  const tunnelBg = ctx.createLinearGradient(0, wallTop, 0, wallTop + tunnelH);
-  tunnelBg.addColorStop(0, 'rgba(30,20,8,0.6)');
-  tunnelBg.addColorStop(0.15, 'rgba(15,10,5,0.2)');
-  tunnelBg.addColorStop(0.85, 'rgba(15,10,5,0.2)');
-  tunnelBg.addColorStop(1, 'rgba(30,20,8,0.6)');
-  ctx.fillStyle = tunnelBg;
-  ctx.fillRect(0, wallTop, W, tunnelH);
-
-  // ─── Cobwebs hanging from ceiling ───
-  ctx.strokeStyle = 'rgba(220,220,220,0.25)';
-  ctx.lineWidth = 0.8;
-  for (let i = 0; i < 5; i++) {
-    const cx = ((i * 190 + 50) - scrollX * 0.3) % (W + 200) - 100;
-    const cy = wallTop + 2;
-    // Main threads
-    for (let a = 0; a < 6; a++) {
-      const angle = (a / 6) * Math.PI * 0.5 + 0.2;
-      const len = 18 + (i * 7) % 15;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.quadraticCurveTo(cx + Math.cos(angle) * len * 0.5, cy + Math.sin(angle) * len * 0.7,
-                           cx + Math.cos(angle) * len, cy + Math.sin(angle) * len);
-      ctx.stroke();
+  box(ctx, 0, 0, W, 80, '#17162d');
+  box(ctx, 0, 71, W, 12, trim, 0, ink, 4);
+  box(ctx, 0, 388, W, H - 388, '#19172e');
+  box(ctx, 0, 390, W, 35, wall);
+  box(ctx, 0, 390, W, 3, trim);
+  for (let x = -scroll % 96; x < W; x += 96) {
+    box(ctx, x + 2, 399, 92, 22, ink, 6);
+    box(ctx, x + 8, 403, 80, 13, wall, 4);
+    box(ctx, x, floor + 4, 96, 36, wall, 4, ink, 4);
+    box(ctx, x + 4, floor + 6, 88, 8, trim, 3);
+    oval(ctx, x + 13, floor + 24, 4, 4, trim, ink, 2);
+    oval(ctx, x + 83, floor + 24, 4, 4, trim, ink, 2);
+    for (let row = 0; row < 3; row++) {
+      box(ctx, x - row % 2 * 48, floor + 44 + row * 40, 94, 38, wall + '80', 6, '#110e24', 3);
     }
-    // Cross threads
-    ctx.strokeStyle = 'rgba(200,200,200,0.12)';
-    for (let r = 8; r < 22; r += 6) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0.3, 1.3);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(220,220,220,0.25)';
   }
-
-  // ─── Dripping water ───
-  for (let i = 0; i < 6; i++) {
-    const dx = ((i * 140 + 30) - scrollX * 0.5) % (W + 100) - 50;
-    const dripPhase = (t * 1.5 + i * 0.7) % 1;
-    const dy = wallTop + 6 + dripPhase * tunnelH * 0.7;
-    ctx.fillStyle = `rgba(120,170,230,${0.5 * (1 - dripPhase)})`;
-    ctx.beginPath();
-    ctx.ellipse(dx, dy, 1.5, 3.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Highlight on drop
-    ctx.fillStyle = `rgba(200,220,255,${0.3 * (1 - dripPhase)})`;
-    ctx.beginPath();
-    ctx.ellipse(dx - 0.5, dy - 1, 0.5, 1, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // ─── Wooden support beams ───
-  for (let i = 0; i < 3; i++) {
-    const bx = ((i * 280 + 100) - scrollX * 0.4) % (W + 200) - 100;
-    // Vertical beam
-    ctx.fillStyle = 'rgba(60,40,18,0.5)';
-    ctx.fillRect(bx - 3, wallTop, 6, tunnelH);
-    // Beam edge highlights
-    ctx.fillStyle = 'rgba(90,60,25,0.3)';
-    ctx.fillRect(bx - 3, wallTop, 1, tunnelH);
-    ctx.fillRect(bx + 2, wallTop, 1, tunnelH);
-  }
+  box(ctx, 0, floor, W, 6, light);
+  const shade = ctx.createLinearGradient(0, 0, 0, H);
+  shade.addColorStop(0, '#0e0b21');
+  shade.addColorStop(.35, '#19112d25');
+  shade.addColorStop(.7, '#100b2400');
+  shade.addColorStop(1, '#0e0b21');
+  box(ctx, 0, 0, W, H, shade);
 }
 
-// ─── Garden tunnel: underground earth, roots, mushrooms, puddles ───
-
-function renderGardenTunnel(ctx, wallTop, tunnelH, progress, t) {
-  const scrollX = progress * 2000;
-
-  // Ceiling — packed earth with embedded stones
-  ctx.fillStyle = '#1a2010';
-  ctx.fillRect(0, 0, W, wallTop);
-  // Floor — dark soil
-  ctx.fillStyle = '#1c1e0e';
-  ctx.fillRect(0, wallTop + tunnelH, W, H);
-
-  // ─── Ceiling texture — layered earth ───
-  ctx.fillStyle = 'rgba(90,70,35,0.35)';
-  for (let i = 0; i < 40; i++) {
-    const dx = ((i * 29 + 7) - scrollX * 0.2) % W;
-    const dy = wallTop - 3 - (i * 5) % 18;
-    ctx.fillRect(dx, dy, 4 + i % 5, 2 + i % 3);
-  }
-  // Embedded pebbles
-  ctx.fillStyle = 'rgba(100,90,70,0.3)';
-  for (let i = 0; i < 10; i++) {
-    const px = ((i * 83 + 20) - scrollX * 0.15) % W;
-    const py = wallTop - 5 - (i * 7) % 12;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 2 + i % 3, 1.5 + i % 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Ceiling edge — rough dirt lip
-  ctx.fillStyle = '#2a3018';
-  ctx.fillRect(0, wallTop - 3, W, 3);
-
-  // ─── Floor — muddy ground with puddles ───
-  ctx.fillStyle = '#252a14';
-  ctx.fillRect(0, wallTop + tunnelH, W, 6);
-  // Floor texture
-  ctx.fillStyle = 'rgba(80,70,40,0.3)';
-  for (let i = 0; i < 35; i++) {
-    const dx = ((i * 31 + 12) - scrollX * 0.2) % W;
-    const dy = wallTop + tunnelH + 2 + (i * 4) % 20;
-    ctx.fillRect(dx, dy, 3 + i % 4, 1.5);
-  }
-  // Small puddles
-  for (let i = 0; i < 4; i++) {
-    const px = ((i * 210 + 80) - scrollX * 0.4) % (W + 150) - 75;
-    const py = wallTop + tunnelH + 1;
-    const ripple = Math.sin(t * 2 + i) * 0.15;
-    ctx.fillStyle = `rgba(60,100,140,${0.25 + ripple})`;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 12 + i * 3, 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Reflection highlight
-    ctx.fillStyle = `rgba(120,160,200,${0.12 + ripple})`;
-    ctx.beginPath();
-    ctx.ellipse(px - 3, py - 0.5, 4, 0.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // ─── Tunnel interior gradient ───
-  const tunnelBg = ctx.createLinearGradient(0, wallTop, 0, wallTop + tunnelH);
-  tunnelBg.addColorStop(0, 'rgba(20,25,10,0.5)');
-  tunnelBg.addColorStop(0.15, 'rgba(10,12,5,0.15)');
-  tunnelBg.addColorStop(0.85, 'rgba(10,12,5,0.15)');
-  tunnelBg.addColorStop(1, 'rgba(20,25,10,0.5)');
-  ctx.fillStyle = tunnelBg;
-  ctx.fillRect(0, wallTop, W, tunnelH);
-
-  // ─── Hanging roots from ceiling ───
-  ctx.lineWidth = 2.5;
-  for (let i = 0; i < 10; i++) {
-    const rx = ((i * 95 + 20) - scrollX * 0.4) % (W + 150) - 75;
-    const rootLen = 20 + (i * 13) % 35;
-    const sway = Math.sin(t * 0.8 + i) * 3;
-    // Main root
-    ctx.strokeStyle = `rgba(100,65,25,${0.4 + (i % 3) * 0.1})`;
-    ctx.beginPath();
-    ctx.moveTo(rx, wallTop);
-    ctx.bezierCurveTo(rx - 4 + sway, wallTop + rootLen * 0.3,
-                       rx + 6 + sway, wallTop + rootLen * 0.6,
-                       rx + 2 + sway, wallTop + rootLen);
-    ctx.stroke();
-    // Thin root tip
-    ctx.strokeStyle = 'rgba(80,50,18,0.3)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(rx + 2 + sway, wallTop + rootLen);
-    ctx.lineTo(rx + 3 + sway, wallTop + rootLen + 6);
-    ctx.stroke();
-    ctx.lineWidth = 2.5;
-  }
-
-  // ─── Glowing mushrooms on floor ───
-  for (let i = 0; i < 6; i++) {
-    const mx = ((i * 150 + 60) - scrollX * 0.4) % (W + 100) - 50;
-    const my = wallTop + tunnelH - 2;
-    const pulse = 0.25 + Math.sin(t * 1.5 + i * 1.2) * 0.1;
-    // Glow halo
-    ctx.fillStyle = `rgba(80,255,140,${pulse * 0.4})`;
-    ctx.beginPath();
-    ctx.arc(mx, my - 6, 14, 0, Math.PI * 2);
-    ctx.fill();
-    // Stem
-    ctx.fillStyle = 'rgba(200,180,140,0.4)';
-    ctx.fillRect(mx - 1.5, my - 5, 3, 7);
-    // Cap
-    ctx.fillStyle = `rgba(80,220,120,${pulse + 0.15})`;
-    ctx.beginPath();
-    ctx.arc(mx, my - 7, 6, Math.PI, 0);
-    ctx.fill();
-    // Cap spots
-    ctx.fillStyle = `rgba(150,255,180,${pulse + 0.1})`;
-    ctx.beginPath();
-    ctx.arc(mx - 2, my - 8, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(mx + 2, my - 9, 1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // ─── Water drips from ceiling ───
-  for (let i = 0; i < 6; i++) {
-    const dx = ((i * 120 + 40) - scrollX * 0.5) % (W + 80) - 40;
-    const dripPhase = (t * 1.2 + i * 0.5) % 1.5;
-    if (dripPhase < 1) {
-      const dy = wallTop + 6 + dripPhase * tunnelH * 0.8;
-      ctx.fillStyle = `rgba(100,180,240,${0.55 * (1 - dripPhase)})`;
-      ctx.beginPath();
-      ctx.ellipse(dx, dy, 1.5, 3, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-}
-
-// ─── Warehouse tunnel: metal vent shaft, fans, pipes, sparks ───
-
-function renderWarehouseTunnel(ctx, wallTop, tunnelH, progress, t) {
-  const scrollX = progress * 2000;
-
-  // Ceiling — dark metal
-  ctx.fillStyle = '#14141c';
-  ctx.fillRect(0, 0, W, wallTop);
-  // Floor — metal grating
-  ctx.fillStyle = '#161620';
-  ctx.fillRect(0, wallTop + tunnelH, W, H);
-
-  // ─── Metal ceiling panels ───
-  ctx.strokeStyle = 'rgba(140,140,170,0.3)';
-  ctx.lineWidth = 1;
-  for (let x = -scrollX % 64; x < W; x += 64) {
-    ctx.strokeRect(x, wallTop - 18, 64, 18);
-    // Panel seam highlight
-    ctx.fillStyle = 'rgba(100,100,130,0.15)';
-    ctx.fillRect(x, wallTop - 18, 64, 1);
-  }
-  // Rivets on ceiling
-  ctx.fillStyle = 'rgba(170,170,200,0.25)';
-  for (let x = -scrollX % 64 + 6; x < W; x += 64) {
-    ctx.beginPath(); ctx.arc(x, wallTop - 3, 2, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + 52, wallTop - 3, 2, 0, Math.PI * 2); ctx.fill();
-  }
-  // Ceiling bottom edge
-  ctx.fillStyle = '#2a2a36';
-  ctx.fillRect(0, wallTop - 3, W, 3);
-
-  // ─── Metal floor grating ───
-  ctx.fillStyle = '#1e1e28';
-  ctx.fillRect(0, wallTop + tunnelH, W, 5);
-  ctx.strokeStyle = 'rgba(130,130,160,0.25)';
-  for (let x = -scrollX % 64; x < W; x += 64) {
-    ctx.strokeRect(x, wallTop + tunnelH, 64, 18);
-  }
-  // Grate pattern
-  ctx.strokeStyle = 'rgba(100,100,130,0.15)';
-  for (let x = -scrollX % 16; x < W; x += 16) {
-    ctx.beginPath();
-    ctx.moveTo(x, wallTop + tunnelH + 5);
-    ctx.lineTo(x, wallTop + tunnelH + 20);
-    ctx.stroke();
-  }
-  // Rivets on floor
-  ctx.fillStyle = 'rgba(150,150,180,0.2)';
-  for (let x = -scrollX % 64 + 6; x < W; x += 64) {
-    ctx.beginPath(); ctx.arc(x, wallTop + tunnelH + 3, 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + 52, wallTop + tunnelH + 3, 1.5, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // ─── Tunnel interior — subtle gradient ───
-  const tunnelBg = ctx.createLinearGradient(0, wallTop, 0, wallTop + tunnelH);
-  tunnelBg.addColorStop(0, 'rgba(18,18,26,0.5)');
-  tunnelBg.addColorStop(0.15, 'rgba(10,10,15,0.15)');
-  tunnelBg.addColorStop(0.85, 'rgba(10,10,15,0.15)');
-  tunnelBg.addColorStop(1, 'rgba(18,18,26,0.5)');
-  ctx.fillStyle = tunnelBg;
-  ctx.fillRect(0, wallTop, W, tunnelH);
-
-  // ─── Pipes running along ceiling ───
-  for (let i = 0; i < 2; i++) {
-    const py = wallTop + 8 + i * 14;
-    ctx.fillStyle = `rgba(80,80,100,${0.3 - i * 0.08})`;
-    ctx.fillRect(0, py, W, 4);
-    // Pipe highlight
-    ctx.fillStyle = `rgba(120,120,150,${0.2 - i * 0.05})`;
-    ctx.fillRect(0, py, W, 1);
-    // Pipe joints
-    ctx.fillStyle = 'rgba(90,90,110,0.35)';
-    for (let x = -scrollX % 120 + 40; x < W; x += 120) {
-      ctx.fillRect(x - 2, py - 1, 8, 6);
-    }
-  }
-
-  // ─── Spinning fans behind walls (visible in background) ───
-  for (let i = 0; i < 3; i++) {
-    const fx = ((i * 280 + 120) - scrollX * 0.3) % (W + 200) - 100;
-    const fy = wallTop + tunnelH / 2;
-    const fanAngle = t * 8 + i * 2;
-    // Fan cage circle
-    ctx.strokeStyle = 'rgba(120,120,150,0.15)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(fx, fy, 24, 0, Math.PI * 2);
-    ctx.stroke();
-    // Blades
-    ctx.strokeStyle = 'rgba(140,140,170,0.25)';
-    ctx.lineWidth = 4;
-    for (let b = 0; b < 4; b++) {
-      const a = fanAngle + b * Math.PI / 2;
-      ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(fx + Math.cos(a) * 22, fy + Math.sin(a) * 22);
-      ctx.stroke();
-    }
-    // Hub
-    ctx.fillStyle = 'rgba(100,100,130,0.3)';
-    ctx.beginPath();
-    ctx.arc(fx, fy, 5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // ─── Sparks falling from ceiling ───
-  for (let i = 0; i < 5; i++) {
-    const sparkPhase = (t * 3 + i * 1.7) % 2;
-    if (sparkPhase < 0.5) {
-      const sx = ((i * 180 + 80) - scrollX * 0.4) % W;
-      const sy = wallTop + 5 + sparkPhase * tunnelH * 0.6;
-      const alpha = 0.8 * (1 - sparkPhase / 0.5);
-      // Main spark
-      ctx.fillStyle = `rgba(255,220,80,${alpha})`;
-      ctx.fillRect(sx, sy, 2, 2);
-      // Trailing particles
-      ctx.fillStyle = `rgba(255,160,40,${alpha * 0.6})`;
-      ctx.fillRect(sx + 1, sy - 3, 1, 1);
-      ctx.fillRect(sx - 1, sy - 2, 1, 1);
-      ctx.fillRect(sx + 2, sy - 4, 1, 1);
-    }
-  }
-
-  // ─── Warning stripes near door frames ───
-  for (let i = 0; i < 3; i++) {
-    const sx = ((i * 300 + 150) - scrollX * 0.5) % (W + 200) - 100;
-    // Yellow/black diagonal stripes
-    for (let s = 0; s < 6; s++) {
-      ctx.fillStyle = s % 2 === 0 ? 'rgba(200,180,0,0.12)' : 'rgba(30,30,30,0.12)';
-      ctx.save();
-      ctx.translate(sx + s * 8, wallTop + tunnelH - 3);
-      ctx.rotate(0.5);
-      ctx.fillRect(0, 0, 5, 3);
-      ctx.restore();
-    }
-  }
-
-  // ─── Subtle shake/rattle ───
-  const shake = Math.sin(t * 15) * 0.3;
-  ctx.translate(shake, 0);
-}
-
-// ─── Mouse running through tunnel with a torch ──────────────────────────────
-
-function renderTunnelMouse(ctx, progress, y, t) {
-  const x = 100 + progress * 600;
-  const runBob = Math.sin(t * 12) * 3;
-  const legCycle = Math.sin(t * 12);
+export function renderTunnel(ctx, game) {
+  const { activeTunnel, totalTime: t, player, building } = game;
+  const { door, world } = activeTunnel.secret.def;
+  const progress = activeTunnel.timer / activeTunnel.duration;
+  const { light } = passageStyle(door.visual);
+  const scroll = progress * 960;
+  const x = 136 + progress * (W - 272);
 
   ctx.save();
-  ctx.translate(x, y + runBob);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  // Look back into the room through the arches, using its cached artwork.
+  ctx.save();
+  ctx.translate(-scroll, 0);
+  renderScenery(ctx, building * 6 + world, { x: scroll, y: 0 }, t);
+  ctx.restore();
+  box(ctx, 0, 0, W, H, '#100d27a3');
+  corridor(ctx, door.visual, scroll, t);
+  for (const centre of [136 - scroll, W - 136 + 960 - scroll]) {
+    if (centre < -125 || centre > W + 125) continue;
+    ctx.save();
+    ctx.translate(centre, floor - 75);
+    ctx.scale(5, 5);
+    drawDoor(ctx, door.visual, true, t);
+    ctx.restore();
+  }
 
-  // ─── Torch held in front ───
-  const torchX = 14;
-  const torchY = -4;
-  // Torch stick
-  ctx.strokeStyle = '#8B6914';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(8, 2);
-  ctx.lineTo(torchX, torchY);
-  ctx.stroke();
-  // Torch wrap
-  ctx.fillStyle = '#6B4A0A';
-  ctx.fillRect(torchX - 2, torchY - 1, 4, 5);
-
-  // Flame
-  const flicker = Math.sin(t * 14) * 1.5 + Math.sin(t * 23) * 0.8;
-  // Outer flame glow
-  ctx.fillStyle = 'rgba(255,160,40,0.4)';
-  ctx.beginPath();
-  ctx.ellipse(torchX, torchY - 8 + flicker * 0.3, 6, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Mid flame
-  ctx.fillStyle = 'rgba(255,200,60,0.7)';
-  ctx.beginPath();
-  ctx.moveTo(torchX - 3 + flicker * 0.3, torchY);
-  ctx.quadraticCurveTo(torchX - 1, torchY - 10 + flicker, torchX, torchY - 14 + flicker);
-  ctx.quadraticCurveTo(torchX + 1, torchY - 10 + flicker, torchX + 3 - flicker * 0.3, torchY);
-  ctx.fill();
-  // Inner flame (bright)
-  ctx.fillStyle = 'rgba(255,240,180,0.9)';
-  ctx.beginPath();
-  ctx.moveTo(torchX - 1.5, torchY);
-  ctx.quadraticCurveTo(torchX, torchY - 7 + flicker * 0.5, torchX + 1.5, torchY);
-  ctx.fill();
-
-  // Body
-  ctx.fillStyle = '#B0B0B8';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 10, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Body highlight (lit side)
-  ctx.fillStyle = 'rgba(255,220,160,0.15)';
-  ctx.beginPath();
-  ctx.ellipse(4, -2, 6, 4, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Ears
-  ctx.fillStyle = '#E8A0B0';
-  ctx.beginPath();
-  ctx.ellipse(-4, -8, 3, 4, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(4, -8, 3, 4, 0.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Eye (wide, alert)
-  ctx.fillStyle = '#FFF';
-  ctx.beginPath();
-  ctx.arc(7, -2, 3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#222';
-  ctx.beginPath();
-  ctx.arc(8, -2, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-  // Eye glint from torch
-  ctx.fillStyle = 'rgba(255,220,140,0.6)';
-  ctx.beginPath();
-  ctx.arc(8.5, -2.5, 0.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Legs (running animation)
-  ctx.strokeStyle = '#999';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-3, 6);
-  ctx.lineTo(-3 + legCycle * 4, 12);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(3, 6);
-  ctx.lineTo(3 - legCycle * 4, 12);
-  ctx.stroke();
-
-  // Tail
-  ctx.strokeStyle = '#C0A0A8';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-10, 0);
-  ctx.bezierCurveTo(-16, -5 + Math.sin(t * 8) * 3, -20, 2, -18, -4);
-  ctx.stroke();
-
+  // A close-up of the equipped runner. Do not carry combat state, damage
+  // flicker or the pet's old world coordinates into the cutscene.
+  const lanternX = x + 56;
+  const lanternY = floor - 47;
+  glow(ctx, lanternX, lanternY, 210 + Math.sin(t * 9) * 6, '#ffb34473');
+  for (let i = 0; i < 34; i++) {
+    const px = (i * 137 + W - scroll * .68) % W;
+    const py = 120 + i * 41 % 291 + Math.sin(t * 2 + i) * 7;
+    glint(ctx, px, py, 2.6 + Math.sin(t * 3 + i) * 1.9, light);
+  }
+  for (let i = 0; i < 6; i++) {
+    const age = (t * 2 + i / 6) % 1;
+    oval(ctx, x - 15 - 88 * age, floor - 4 - 18 * age, 7 * (1 - age), 4 * (1 - age), '#ffe5b987');
+  }
+  ctx.save();
+  ctx.translate(x, floor);
+  ctx.scale(3.5, 3.5);
+  renderPlayer(ctx, {
+    x: 0, y: -12, facing: 1, vx: 1, width: 20, height: 24, grounded: true, alive: true,
+    clock: t, animTime: t, lantern: true, hat: player.hat, outfit: player.outfit, pet: player.pet,
+  });
+  ctx.restore();
+  const vignette = ctx.createRadialGradient(x, floor - 90, 120, x, floor - 90, 560);
+  vignette.addColorStop(0, '#0d092000');
+  vignette.addColorStop(1, '#0d0920d9');
+  box(ctx, 0, 0, W, H, vignette);
+  const fade = Math.max(0, 1 - Math.min(progress, 1 - progress) * 10);
+  if (fade) {
+    ctx.globalAlpha = fade;
+    box(ctx, 0, 0, W, H, '#100e23');
+  }
   ctx.restore();
 }
 
-/**
- * Renders the "SECRET FOUND!" flash overlay.
- */
-export function renderSecretFoundOverlay(ctx, rewardName, flash) {
-  ctx.fillStyle = `rgba(255,215,0,${flash * 0.3})`;
-  ctx.fillRect(0, 0, W, H);
+function medallion(ctx, x, y, r) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  glow(ctx, 0, 0, 28, '#ffbd48a8');
+  shape(ctx, 'M0 -12 L4 -4 L12 -4 L6 2 L8 11 L0 7 L-8 11 L-6 2 L-12 -4 L-4 -4Z', '#ffbe34', ink, 1.6);
+  glint(ctx, 0, 0, 7);
+  ctx.restore();
+}
 
-  if (flash > 0.3) {
-    drawText(ctx, 'SECRET FOUND!', W / 2, H / 2 - 20, {
-      color: `rgba(255,215,0,${Math.min(1, flash * 2)})`,
-      font: 'bold 32px monospace',
-      align: 'center',
-      baseline: 'middle',
-    });
-    drawText(ctx, rewardName, W / 2, H / 2 + 15, {
-      color: `rgba(255,255,255,${Math.min(1, flash * 2)})`,
-      font: '16px monospace',
-      align: 'center',
-    });
+export function renderBonusHint(ctx, time) {
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, time * 5, (2 - time) * 3);
+  box(ctx, W / 2 - 113, 69, 226, 40, '#191831f5', 16, '#ffc86a', 2);
+  medallion(ctx, W / 2 - 87, 88, .9);
+  label(ctx, 'Find the golden star!', W / 2 + 14, 89, 16, '#fff2c2');
+  ctx.restore();
+}
+
+export function renderSecretFoundOverlay(ctx, reward, course, time) {
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, time * 2);
+  box(ctx, 0, 0, W, H, '#0e0b2399');
+  ctx.translate(W / 2, H / 2);
+  box(ctx, -197, -73, 394, 164, '#100f24', 26);
+  box(ctx, -197, -80, 394, 164, '#22223c', 26, '#ffcb74', 3);
+  medallion(ctx, 0, -82, 2.7);
+  for (const d of [-1, 1]) {
+    glint(ctx, d * 52, -91, 7 + 2 * Math.sin(time * 6), '#ffe696');
+    glint(ctx, d * 74, -64, 4);
   }
+  label(ctx, reward, 0, -23, 26, '#ffdd78');
+  label(ctx, 'Secret level unlocked', 0, 13, 16, '#96f1dc');
+  label(ctx, course, 0, 46, 22);
+  ctx.restore();
 }

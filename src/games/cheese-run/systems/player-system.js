@@ -16,6 +16,7 @@ export function createPlayer(spawnX, spawnY, unlockedWeapons) {
     grounded: false,
     onWall: 0,            // -1 = left wall, 1 = right wall, 0 = none
     canDoubleJump: true,
+    extraJumpUsed: false,
     coyote: 0, buffer: 0, wallGrace: 0, wallSide: 0, kickTimer: 0,
     dashTimer: 0, dashCooldown: 0, dashDir: 1, airDash: true,
     flowX: 0, slippery: false, cutting: false,
@@ -33,6 +34,7 @@ export function createPlayer(spawnX, spawnY, unlockedWeapons) {
 
     // Weapon inventory
     weapons: unlockedWeapons || ['pistol'],
+    mods: [],
     currentWeaponIdx: 0,
   };
 }
@@ -43,15 +45,24 @@ export function createPlayer(spawnX, spawnY, unlockedWeapons) {
 export function getCurrentWeapon(player) {
   const weaponId = player.weapons[player.currentWeaponIdx];
   const w = config.weapons[weaponId] || config.weapons.pistol;
-  switch (player.mod) {
-    case 'rapid': return { ...w, fireRate: w.fireRate / 1.3 };
-    case 'power': return { ...w, damage: w.damage + 1, fireRate: w.fireRate / .8 };
-    case 'spread': return { ...w, pellets: (w.pellets || 1) + 2, spread: 0.18 };
-    default: return w;
+  const rapid = player.mods?.includes('rapid');
+  const power = player.mods?.includes('power');
+  const spread = player.mods?.includes('spread');
+  if (!rapid && !power && !spread) return w;
+  // fireRate is seconds between shots. Combine rate multipliers before
+  // converting back to a delay so equip order never changes the result.
+  const weapon = { ...w, fireRate: w.fireRate / ((rapid ? 1.3 : 1) * (power ? .8 : 1)) };
+  if (power) weapon.damage++;
+  if (spread) {
+    weapon.pellets = (w.pellets || 1) + 2;
+    weapon.spread = .18;
   }
+  return weapon;
 }
 
 const jumps = ['Space', 'ArrowUp', 'KeyW'];
+export const dashDelay = player => config.player.dashCooldown * (player.mods.includes('dash') ? 0.5 : 1);
+export const scoreValue = (player, points) => points * (player.mods.includes('points') ? 2 : 1);
 const countdowns = ['coyote', 'buffer', 'kickTimer', 'wallGrace', 'dashTimer', 'dashCooldown',
   'fireCooldown', 'invincibleTimer', 'recoil', 'landTimer'];
 
@@ -87,7 +98,8 @@ export function updatePlayer(player, input, tiles, dt) {
 
   const wasGrounded = player.grounded;
   if (wasGrounded) {
-    player.coyote = cfg.coyoteTime;
+    player.extraJumpUsed = false;
+    player.coyote = player.pet === 'bunny' ? .3 : cfg.coyoteTime;
     player.wallGrace = 0;
     player.airDash = true;
   }
@@ -109,7 +121,7 @@ export function updatePlayer(player, input, tiles, dt) {
       (input.isPressed('KeyC') || input.isPressed('ShiftLeft') || input.isPressed('ShiftRight'))) {
     player.dashDir = dir || player.facing;
     player.dashTimer = cfg.dashDuration;
-    player.dashCooldown = cfg.dashCooldown;
+    player.dashCooldown = dashDelay(player);
     player.airDash = false;
     player.cutting = false;
     player.onWall = player.wallGrace = player.kickTimer = 0;
@@ -123,8 +135,9 @@ export function updatePlayer(player, input, tiles, dt) {
     if (!player.kickTimer) {
       const rate = player.slippery && wasGrounded ? (dir ? 610 : 125)
         : wasGrounded ? (dir ? 2200 : 2650) : (dir ? 1500 : 840);
-      const step = rate * dt;
-      player.vx += clamp(dir * cfg.speed - player.vx, -step, step);
+      const step = rate * dt * (!wasGrounded && player.pet === 'butterfly' ? 2 : 1);
+      const speed = cfg.speed * (player.mods.includes('sprint') ? 1.2 : 1);
+      player.vx += clamp(dir * speed - player.vx, -step, step);
       player.vx = clamp(player.vx, -cfg.wallJumpForceX, cfg.wallJumpForceX);
     }
     if (player.buffer) {
@@ -142,9 +155,17 @@ export function updatePlayer(player, input, tiles, dt) {
       } else if (player.canDoubleJump && !aboutToLand(player, tiles, ts)) {
         player.motion = 'double';
         player.vy = -cfg.doubleJumpForce;
+        if (player.pet === 'bird') {
+          player.airDash = true;
+          player.dashCooldown = 0;
+        }
       }
       if (player.motion) {
-        player.canDoubleJump = player.motion !== 'double';
+        if (player.mods.includes('jump')) player.vy *= 1.2;
+        if (player.motion !== 'double') player.extraJumpUsed = false;
+        const extra = player.mods.includes('triple') && !player.extraJumpUsed;
+        player.canDoubleJump = player.motion !== 'double' || extra;
+        if (player.motion === 'double') player.extraJumpUsed = true;
         player.buffer = player.coyote = player.wallGrace = 0;
         player.cutting = true;
       }
@@ -153,7 +174,8 @@ export function updatePlayer(player, input, tiles, dt) {
       if (player.vy < -210) player.vy = -210;
       player.cutting = false;
     }
-    const limit = player.onWall ? cfg.wallSlideSpeed : cfg.maxFallSpeed;
+    const glide = player.mods.includes('glide') && jumps.some(k => input.isDown(k));
+    const limit = player.onWall ? cfg.wallSlideSpeed : glide ? 140 : cfg.maxFallSpeed;
     player.vy = Math.min(limit, player.vy + cfg.gravity * dt);
     if (player.vy >= 0) player.cutting = false;
   }
@@ -231,9 +253,14 @@ export function updatePlayer(player, input, tiles, dt) {
  */
 export function damagePlayer(player, amount) {
   if (player.invincibleTimer > 0 || player.dashTimer > 0 || !player.alive) return false;
+  if (player.pet === 'ghost' && !player.booUsed) {
+    player.booUsed = true;
+    player.invincibleTimer = config.player.invincibleTime;
+    return false;
+  }
   player.hp -= amount;
   player.damageTaken = true;
-  player.invincibleTimer = config.player.invincibleTime;
+  player.invincibleTimer = config.player.invincibleTime * (player.mods.includes('guard') ? 2 : 1);
   if (player.hp <= 0) {
     player.hp = 0;
     player.alive = false;

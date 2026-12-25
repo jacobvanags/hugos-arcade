@@ -2,10 +2,13 @@
 import { config, cellToPixel } from '../config.js';
 import { terrainFor } from '../data/terrain.js';
 import { TOWER_TYPES } from '../data/tower-defs.js';
+import { attackRange } from '../data/skills.js';
 import { HERO_TYPES } from '../data/hero-defs.js';
 import { getPathLength, getPositionOnPath } from '../systems/path-system.js';
 import { paintEnvironment, polygon } from './environment.js';
 import { paintTerrain } from './environment-terrain.js';
+import { drawTowerPreview } from './tower-renderer.js';
+import { drawHeroModel } from './hero-renderer.js';
 
 const { w, h } = config.gameArea;
 let bgCanvas = null;
@@ -208,12 +211,20 @@ export function renderMap(ctx, gs) {
         ? TOWER_TYPES[gs.selectedTowerType]
         : HERO_TYPES[gs.selectedHeroType];
       if (def) {
-        const previewRange = def.baseBuffRadius || def.baseRange;
+        const previewRange = def.baseBuffRadius || attackRange(def.baseRange, gs.selectedTowerType && gs.skills);
         ctx.strokeStyle = config.colors.rangeCircle;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(center.x, center.y, previewRange, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.save();
+        ctx.globalAlpha = .8;
+        if (gs.selectedTowerType) drawTowerPreview(ctx, placingType, center.x, center.y, 1, gs.gameTime ?? 0);
+        else {
+          ctx.translate(center.x, center.y);
+          drawHeroModel(ctx, { type: placingType, size: def.size, color: def.color });
+        }
+        ctx.restore();
       }
     }
   }

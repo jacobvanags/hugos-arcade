@@ -4,7 +4,7 @@ import { getPositionOnPath } from '../systems/path-system.js';
 const TAU = Math.PI * 2;
 const ink = '#080e21';
 
-function plate(ctx, points, fill, edge = ink, width = 1.4) {
+export function plate(ctx, points, fill, edge = ink, width = 1.4) {
   ctx.beginPath();
   ctx.moveTo(points[0], points[1]);
   for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
@@ -16,7 +16,7 @@ function plate(ctx, points, fill, edge = ink, width = 1.4) {
   ctx.stroke();
 }
 
-function arc(ctx, r, start, sweep, color, width) {
+export function arc(ctx, r, start, sweep, color, width) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.beginPath();
@@ -24,7 +24,7 @@ function arc(ctx, r, start, sweep, color, width) {
   ctx.stroke();
 }
 
-function metal(ctx, r, top, middle, bottom) {
+export function metal(ctx, r, top, middle, bottom) {
   const gradient = ctx.createLinearGradient(0, -r, 0, r);
   gradient.addColorStop(0, top);
   gradient.addColorStop(0.44, middle);
@@ -44,6 +44,89 @@ function reactor(ctx, x, y, r, color) {
   circle(ctx, x, y, r, '#101933', color, 1.4);
   halo(ctx, x, y, r * 1.7, color);
   circle(ctx, x, y, r * 0.47, '#ffffee');
+}
+
+function commander(ctx, t) {
+  const shell = metal(ctx, 16, '#ffb37a', '#ff4f46', '#8e1f43');
+  withContext(ctx, () => {
+    ctx.rotate(t * .85);
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(TAU / 6);
+      plate(ctx, [-6, -11, -1, -21, 5, -14, 6, -8], shell);
+      line(ctx, -3, -13, -1, -18, '#ffebaf', 1.6);
+    }
+  });
+  circle(ctx, 0, 0, 15, shell, ink, 2);
+  plate(ctx, [-14, -6, -6, -5, 0, -9, 6, -5, 14, -6, 10, 5, 0, 10, -10, 5], '#222842');
+  reactor(ctx, 0, 0, 6 + Math.sin(t * 5) * .65, '#ff6237');
+  for (const x of [-5, 0, 5]) line(ctx, x, 10, x, 13, ink, 2.2);
+}
+
+function veia(ctx, t) {
+  const shell = metal(ctx, 20, '#ffbddc', '#f32876', '#7a1947');
+  for (const s of [-1, 1]) {
+    const y = 3 * Math.sin(t * 3);
+    plate(ctx, [s * 10, 0, s * 24, y - 15, s * 21, y + 6, s * 12, y + 18], shell);
+    reactor(ctx, s * 18, y, 3.4, '#ffe164');
+  }
+  circle(ctx, 0, 1, 16, shell, ink, 2);
+  plate(ctx, [-16, -20, -7, -15, 0, -26, 7, -15, 16, -20, 12, -8, 0, -5, -12, -8],
+    metal(ctx, 22, '#fff5ab', '#ffac4d', '#932953'));
+  plate(ctx, [-13, -5, 0, -2, 13, -5, 10, 6, 0, 10, -10, 6], '#2d153d');
+  for (const s of [-1, 1]) line(ctx, s * 10, -1, s * 3, 2, '#fff8c0', 3.2);
+  reactor(ctx, 0, -13, 3.5, '#ff3284');
+  plate(ctx, [-6, 12, 0, 15, 6, 12, 0, 23], '#ffda84');
+}
+
+function titan(ctx, t) {
+  const shell = metal(ctx, 18, '#ffd685', '#d06927', '#67283b');
+  for (const s of [-1, 1]) {
+    const y = s * 16;
+    roundedRect(ctx, -21, y - 7, 40, 14, 4, '#394560', ink, 2);
+    for (let j = 0; j < 6; j++) {
+      const x = -18 + j * 5.5 + t * 15 % 5.5;
+      line(ctx, x, y - 4, x, y + 4, '#92a3b8', 2.5);
+    }
+    roundedRect(ctx, 0, s * 7 - 4, 25, 8, 2, '#758199', ink, 2);
+    roundedRect(ctx, 19, s * 7 - 5, 6, 10, 1, '#ffae44', ink, 1.5);
+  }
+  plate(ctx, [-21, -9, -13, -16, 8, -14, 16, -6, 16, 6, 8, 14, -13, 16, -21, 9], shell, ink, 2);
+  roundedRect(ctx, -17, -10, 22, 20, 5, '#232b43', ink, 2);
+  reactor(ctx, -6, 0, 6.3, '#ff7736');
+  line(ctx, 10, -6, 10, 6, ink, 6);
+  line(ctx, 10, -5, 10, 5, '#fff3a1', 2.6);
+}
+
+function phantom(ctx, t) {
+  const shell = metal(ctx, 21, '#eadbff', '#a46bef', '#392455');
+  for (const s of [-1, 1]) {
+    const tail = 16 + Math.sin(t * 5 + s) * 4;
+    plate(ctx, [s * 9, -8, s * 21, -14, s * 17, 4, s * 21, tail, s * 6, 9], shell);
+    line(ctx, s * 17, -8, s * 14, 3, '#54fbff', 1.7);
+  }
+  plate(ctx, [-14, -4, -8, -16, 0, -22, 8, -16, 14, -4, 11, 12, 5, 9, 0, 21, -5, 9, -11, 12], shell);
+  plate(ctx, [-11, -3, 0, -12, 11, -3, 8, 6, 0, 11, -8, 6], '#201435');
+  for (const s of [-1, 1]) {
+    halo(ctx, s * 5, 0, 7, '#fa57ff');
+    line(ctx, s * 8, -2, s * 2, 1, '#fff4ff', 2.6);
+    arc(ctx, 21, t * 2 + s * Math.PI / 2, 1.2, '#b68bff', 1.8);
+  }
+}
+
+function broodmother(ctx, t) {
+  const shell = metal(ctx, 18, '#c3ff84', '#54bd66', '#17555c');
+  for (const s of [-1, 1]) {
+    for (let j = -1; j <= 1; j++) {
+      const x = j * 10, reach = 19 + 2 * Math.sin(t * 8 + j * 2 + s);
+      plate(ctx, [x - 4, s * 8, x, s * reach, x + 7, s * (reach + 2), x + 3, s * 10], shell);
+    }
+  }
+  plate(ctx, [-19, -8, -7, -15, 11, -12, 21, 0, 11, 12, -7, 15, -19, 8], shell, ink, 2);
+  for (const y of [-6, 6]) {
+    for (const x of [-11, 0]) reactor(ctx, x, y, 3.3 + Math.sin(t * 6 + x) * .5, '#bcff65');
+  }
+  plate(ctx, [5, -7, 14, -5, 18, 0, 14, 5, 5, 7, 8, 0], '#1c3044');
+  for (const s of [-1, 1]) line(ctx, 10, s * 4, 14, s * 2, '#ff6251', 2.5);
 }
 
 function fighter(ctx, t) {
@@ -264,11 +347,16 @@ function moduleSprite(ctx, e, t) {
 export function drawBossUnit(ctx, e, t) {
   withContext(ctx, () => {
     ctx.lineJoin = 'round';
+    if (e.type === 'boss') return commander(ctx, t);
+    if (e.type === 'veia') return veia(ctx, t);
+    if (e.type === 'phantom') return phantom(ctx, t);
     if (e.type === 'worm') return worm(ctx, e, t);
     if (e.type === 'hacker') return hacker(ctx, e, t);
     if (e.type === 'aegis') return aegis(ctx, e, t);
-    ctx.rotate(e.angle);
+    ctx.rotate(e.angle ?? 0);
     if (e.parentId) moduleSprite(ctx, e, t);
+    else if (e.type === 'titan') titan(ctx, t);
+    else if (e.type === 'broodmother') broodmother(ctx, t);
     else if (e.type === 'fighter') fighter(ctx, t);
     else if (e.type === 'carrier') carrier(ctx, e, t);
     else if (e.type === 'fortress') fortress(ctx, e);

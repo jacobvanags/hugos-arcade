@@ -1,7 +1,9 @@
+import { buildCourses } from './destinations.js';
+
 /**
  * Level definitions for Cheese Run.
  *
- * 18 regular levels (6 per world) + 3 secret levels = 21 total.
+ * House, Mansion and Hotel each have 18 main courses and 3 secrets.
  *
  * Tile legend:
  *   .  = air
@@ -500,7 +502,7 @@ const secretWarehouseRows = [
 ];
 
 // ═══════════════════════════════════════════════════════════════════════════
-// EXPORTS — 6 worlds × 3 levels + 3 secrets = 21 total
+// House first, followed by the Mansion and Hotel.
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const levels = [
@@ -538,4 +540,5 @@ export const levels = [
   { id: 19, world: 0, name: 'The Pantry Secret',  ...parseLevel(secretKitchenRows), secret: true },
   { id: 20, world: 3, name: 'The Hidden Drain',   ...parseLevel(secretGardenRows), secret: true },
   { id: 21, world: 5, name: 'The Hidden Vault',   ...parseLevel(secretWarehouseRows), secret: true },
+  ...buildCourses(parseLevel),
 ];

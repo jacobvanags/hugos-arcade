@@ -1,30 +1,40 @@
 import { config } from '../config.js';
 import { worldSecrets } from '../data/secret-defs.js';
 import {
-  shelves, chartSpots, chestReward, stations, contains, backButton,
+  shelves, chartSpots, chestReward, stashReward, stations, contains, backButton,
+  pageSize, shopPage, prevPage, nextPage, modLimit, modNames, modSlotButton,
   stationButton, actionButton, tabButton, itemButton,
 } from '../data/shop.js';
 import { createPlayer } from './player-system.js';
 
 const has = (list, id) => Array.isArray(list) && list.includes(id);
 const multiple = slot => ['furniture', 'maps', 'hints'].includes(slot);
+const charts = shelves.find(s => s.slot === 'maps').items;
+const guides = shelves.find(s => s.slot === 'hints').items;
+const cacheIds = [...chartSpots.keys(), ...charts.filter(m => m.spot).map(m => m.id)];
 
 // Only this object goes into the save. Room animation and level pointers are transient.
 export function createHome(saved) {
   const home = {
     cheese: Number.isSafeInteger(saved?.cheese) ? Math.max(0, saved.cheese) : 0,
-    owned: [], hat: null, outfit: null, pet: null, mod: null, furniture: [], maps: [], hints: [],
-    found: chartSpots.map((_, i) => i).filter(i => has(saved?.found, i)),
+    owned: [], hat: null, outfit: null, pet: null, mods: [], furniture: [], maps: [], hints: [],
+    found: cacheIds.filter(id => has(saved?.found, id)),
   };
   for (const { slot, items } of shelves) {
     for (const { id } of items) {
       if (!has(saved?.owned, id)) continue;
       home.owned.push(id);
+      if (slot === 'mod') continue;
       if (multiple(slot)) {
         if (has(saved[slot], id)) home[slot].push(id);
       } else if (saved[slot] === id) home[slot] = id;
     }
   }
+  // Preserve slot order and accept saves from the single-mod shop.
+  const equipped = Array.isArray(saved?.mods) ? saved.mods : [saved?.mod];
+  home.mods = [...new Set(equipped)]
+    .filter(id => home.owned.includes(id) && Object.hasOwn(modNames, id))
+    .slice(0, modLimit);
   return home;
 }
 
@@ -41,7 +51,9 @@ export function openHideout(game) {
 export function itemStatus(game, slot, item) {
   const { home } = game;
   const owned = home.owned.includes(item.id);
-  const active = multiple(slot) ? home[slot].includes(item.id) : home[slot] === item.id;
+  const active = slot === 'mod' ? home.mods.includes(item.id)
+    : multiple(slot) ? home[slot].includes(item.id) : home[slot] === item.id;
+  const full = slot === 'mod' && !active && home.mods.length >= modLimit;
   const secret = slot === 'hints' && worldSecrets.find(s => s.levelIdx === item.level);
   const solved = secret && has(game.secretLevelsUnlocked, secret.reward.unlocksLevelIdx);
   const short = Math.max(0, item.cost - home.cheese);
@@ -49,17 +61,23 @@ export function itemStatus(game, slot, item) {
   if (slot === 'furniture') label = active ? 'Store' : 'Place';
   if (slot === 'maps' || slot === 'hints') label = active ? 'Turn off' : 'Turn on';
   if (!owned) label = short ? `Need ${short} more` : `Buy for ${item.cost}`;
+  if (owned && full) label = 'Slots full';
   if (solved) label = 'Solved';
-  return { owned, active, solved, short, label };
+  return { owned, active, solved, short, full, label };
 }
 
-function transact(game) {
+function transact(game, index = game.hideout.item) {
   const { home, hideout: room } = game;
   const { slot, items } = shelves[room.tab];
-  const item = items[room.item];
+  const item = items[index];
   const { id } = item;
-  const { owned, active, solved, short } = itemStatus(game, slot, item);
+  const { owned, active, solved, short, full } = itemStatus(game, slot, item);
   room.messageTime = 2;
+  if (owned && full) {
+    room.message = 'Unequip a mod to make room.';
+    game.sound('warning');
+    return;
+  }
   if (solved || (!owned && short)) {
     room.message = solved ? 'You already found this secret!' : `Collect ${short} more cheese on a run.`;
     game.sound('warning');
@@ -69,7 +87,10 @@ function transact(game) {
     home.cheese -= item.cost;
     home.owned.push(id);
   }
-  if (multiple(slot)) {
+  if (slot === 'mod') {
+    if (active) home.mods.splice(home.mods.indexOf(id), 1);
+    else if (!full) home.mods.push(id);
+  } else if (multiple(slot)) {
     if (active) home[slot] = home[slot].filter(v => v !== id);
     else home[slot].push(id);
   } else {
@@ -77,23 +98,35 @@ function transact(game) {
   }
   const verb = slot === 'furniture' ? ['placed', 'stored'] :
     multiple(slot) ? ['on', 'off'] : ['equipped', 'removed'];
-  room.message = `${item.name} ${verb[active ? 1 : 0]}!`;
+  room.message = full ? `${item.name} purchased. Slots full.` : `${item.name} ${verb[active ? 1 : 0]}!`;
   game.saveProgress();
   game.sound(owned ? 'tap' : 'buy');
 }
 
 function browse(game, dx, dy, confirm) {
-  const { hideout: room, input } = game;
+  const { hideout: room, input, home } = game;
   const { mouse, tab, item } = room;
-  const { items } = shelves[tab];
+  const { items, slot } = shelves[tab];
+  const view = shopPage(tab, item);
+  const pageMove = Number(input.isPressed('PageDown') || (mouse.clicked && contains(nextPage, mouse))) -
+    Number(input.isPressed('PageUp') || (mouse.clicked && contains(prevPage, mouse)));
   const category = shelves.findIndex((_, i) =>
     input.isPressed(`Digit${i + 1}`) || (mouse.clicked && contains(tabButton(i), mouse)));
-  const choice = items.findIndex((_, i) => mouse.clicked && contains(itemButton(i, items.length), mouse));
+  const choice = view.items.findIndex((_, i) => mouse.clicked && contains(itemButton(i, view.items.length), mouse));
+  if (slot === 'mod' && mouse.clicked) {
+    const equipped = home.mods.findIndex((_, i) => contains(modSlotButton(i), mouse));
+    if (equipped !== -1) {
+      transact(game, items.findIndex(item => item.id === home.mods[equipped]));
+      return;
+    }
+  }
   if (category >= 0 || dy) {
     room.tab = category >= 0 ? category : (tab + dy + shelves.length) % shelves.length;
     room.item = 0;
+  } else if (pageMove) {
+    room.item = ((view.page + pageMove + view.pages) % view.pages) * pageSize;
   } else if (choice >= 0 || dx) {
-    room.item = choice >= 0 ? choice : (item + dx + items.length) % items.length;
+    room.item = choice >= 0 ? view.start + choice : (item + dx + items.length) % items.length;
   } else if (confirm || (mouse.clicked && contains(actionButton, mouse))) {
     transact(game);
     return;
@@ -165,38 +198,52 @@ export function updateHideout(game, dt) {
 export function setupTreasure(game) {
   const { currentLevelIdx: index, currentLevel, home } = game;
   game.treasure = null;
-  if (currentLevel.secret || !chartSpots[index] || home.found.includes(index)) return;
-  const chart = shelves.find(s => s.slot === 'maps').items.find(m => index >= m.start && index < m.start + 6);
-  if (!chart || !home.maps.includes(chart.id)) return;
-  const [col, row] = chartSpots[index];
-  game.treasure = {
-    index, x: (col + 0.5) * config.tileSize, y: row * config.tileSize - 12,
-    open: false, elapsed: 0,
-  };
+  game.caches = [];
+  if (currentLevel.secret || !chartSpots[index]) return;
+  for (const chart of charts) {
+    if (!home.maps.includes(chart.id)) continue;
+    const applies = chart.spot ? chart.level === index : index >= chart.start && index < chart.start + 6;
+    const id = chart.spot ? chart.id : index;
+    if (!applies || home.found.includes(id)) continue;
+    const [col, row] = chart.spot ?? chartSpots[index];
+    game.caches.push({
+      index, id, x: (col + 0.5) * config.tileSize, y: row * config.tileSize - 12,
+      reward: chart.spot ? stashReward : chestReward, open: false, elapsed: 0,
+    });
+  }
+  game.caches.sort((a, b) => a.x - b.x);
+  game.treasure = game.caches[0] ?? null;
 }
 
 export function updateTreasure(game, dt) {
-  const { treasure, player, home } = game;
-  if (!treasure || treasure.index !== game.currentLevelIdx || game.state === 'bonus') return;
-  if (treasure.open) {
-    treasure.elapsed += dt;
-    return;
-  }
-  if (player.alive && Math.hypot(treasure.x - player.x, treasure.y - player.y) < 28) {
+  const { caches, player, home } = game;
+  if (!caches?.length || game.state === 'bonus') return;
+  for (const treasure of caches) {
+    if (treasure.open) {
+      treasure.elapsed += dt;
+      continue;
+    }
+    if (!player.alive || Math.hypot(treasure.x - player.x, treasure.y - player.y) >= 28) continue;
     treasure.open = true;
-    home.found.push(treasure.index);
-    home.cheese += chestReward;
+    home.found.push(treasure.id);
+    home.cheese += treasure.reward;
     game.saveProgress();
     game.sound('pickup');
   }
+  game.treasure = caches.find(cache => !cache.open) ?? null;
 }
 
 // Read live puzzle state: the marker follows a moving object, then switches to the door.
 export function secretHint(game) {
+  const hint = guides.find(i => i.level === game.currentLevelIdx);
+  const enabled = hint && game.home.hints.includes(hint.id);
+  if (enabled && hint.heart) {
+    const heart = game.pickups.find(p => p.type === 'heart' && !p.collected);
+    return heart ? { x: heart.x, y: heart.y, text: 'Heart', heart: true } : null;
+  }
+  if (!enabled && game.player?.pet !== 'bat') return null;
   const s = game.secretState;
   if (!s || s.entered) return null;
-  const hint = shelves.find(v => v.slot === 'hints').items.find(i => i.level === game.currentLevelIdx);
-  if (!hint || !game.home.hints.includes(hint.id)) return null;
   if (s.doorOpen) return { x: s.doorX, y: s.doorY, text: 'Enter the secret door' };
   const trigger = s.def.trigger;
   const text = trigger.type === 'key' ? `Grab the ${trigger.label}` :

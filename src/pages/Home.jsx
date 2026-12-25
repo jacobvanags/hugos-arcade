@@ -5,11 +5,14 @@ import { games } from '../games/registry';
 import { DECK } from '../shared/gamepad';
 import { generateAvatarDataURL } from '../shared/sprite-factory';
 import { playSFX, resumeAudio, setMasterVolume, setMusicVolume, setSFXVolume } from '../shared/audio-engine';
+import { createSoundtrack, theme } from '../shared/soundtrack';
 import Cabinet from '../components/arcade/Cabinet';
 import { Marquee, Workshop, TrophyCase, Runner } from '../components/arcade/RoomArt';
 import '../styles/arcade.css';
 
 const trophies = games.flatMap(game => game.achievements);
+const lobby = theme(112, 60, 'major', 'keys', 'shuffle', '15644125',
+  '3-5.8-a8 7--.5-2. 3-6.8-a8 6--.4-.. 4-6.8-b8 a-5..38. 9.6-4.23 5---..12');
 
 export default function Home({ onPlayGame }) {
   const { player, settings, achievements, hasActiveProfile, createProfile } = usePlayer();
@@ -22,26 +25,41 @@ export default function Home({ onPlayGame }) {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  useEffect(() => {
+    if (!(window.AudioContext || window.webkitAudioContext)) return;
+    setMasterVolume(settings.masterVolume);
+    setMusicVolume(settings.musicVolume);
+    setSFXVolume(settings.sfxVolume);
+    const player = createSoundtrack();
+    const tick = () => player.tick(lobby);
+    const events = ['pointerdown', 'keydown', 'touchend'];
+    for (const event of events) window.addEventListener(event, resumeAudio);
+    document.addEventListener('visibilitychange', tick);
+    const interval = setInterval(tick, 60);
+    return () => {
+      clearInterval(interval);
+      for (const event of events) window.removeEventListener(event, resumeAudio);
+      document.removeEventListener('visibilitychange', tick);
+      player.stop();
+    };
+  }, [settings.masterVolume, settings.musicVolume, settings.sfxVolume]);
+
   function enter() {
-    if (!hasActiveProfile()) createProfile('Hugo', player.avatar);
+    if (!hasActiveProfile() && !createProfile('Hugo', player.avatar)) return false;
     if (window.AudioContext || window.webkitAudioContext) {
       resumeAudio();
-      setMasterVolume(settings.masterVolume);
-      setSFXVolume(settings.sfxVolume);
-      setMusicVolume(settings.musicVolume);
       playSFX(740, .16, 'triangle', .18);
     }
+    return true;
   }
 
   function visit(path) {
-    if (launching) return;
-    enter();
+    if (launching || !enter()) return;
     navigate(path);
   }
 
   function play(game) {
-    if (launching) return;
-    enter();
+    if (launching || !enter()) return;
     setLaunching(game.manifest.id);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     timer.current = setTimeout(() => onPlayGame(game), reduced ? 0 : 560);
