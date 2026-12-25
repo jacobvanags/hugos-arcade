@@ -5,6 +5,8 @@ import { act, forecast, newGame, population, restore, serialize } from './colony
 import { session } from './session.js';
 import { open, panelFor } from './panels.js';
 import { worldAt, tileIndex } from './planets.js';
+import { guiding, lesson } from './guide.js';
+import { landingSites } from './phases.js';
 
 function play(player) {
   return session({
@@ -102,10 +104,12 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   tick(8000);
   input('b');
   select({ type: 'plan', kind: 'mine' });
+  const vein = game.ui.tile;
+  assert.equal(worldAt(game.state).land[vein], 'o');
   tick(800);
   assert.equal(game.state.sol, 10);
   input('a');
-  assert.equal(game.state.colonies[0].sites[9], 'mine');
+  assert.equal(game.state.colonies[0].sites[vein], 'mine');
   game.state.sol = 29;
   tick(800);
   assert.ok(game.state.event);
@@ -117,6 +121,76 @@ test('the clock respects pause, speed, building, menu and emergency choices', ()
   assert.equal(game.state.sol, 31);
   input('view');
   assert.equal(game.ui.speed, 0);
+});
+
+test('guide teaches the real campaign on every landing path and hands off with an affordable probe', () => {
+  for (const site of landingSites(newGame().worlds[0])) {
+    const game = play(), { state: s, ui } = game;
+    const c = s.colonies[0], w = worldAt(s);
+    assert.ok(guiding(s, ui));
+    for (let i = 0; i < 65 && guiding(s, ui); i++) {
+      const step = lesson(s, c, w, forecast(c, w, s));
+      if (ui.map) game.input('a');
+      else if (c.phase === 2 && c.scanned) game.select({ type: 'land', tile: site.tile });
+      else game.select(step.action);
+      assert.equal(ui.error, '', `${site.name}: ${step.title}`);
+    }
+    assert.equal(c.phase, 6);
+    assert.ok(c.people >= 12);
+    assert.equal(c.base, site.tile);
+    assert.equal(w.land[c.sites.indexOf('farm')], 'g');
+    assert.equal(ui.tab, 1);
+    assert.ok(c.sites.includes('port'));
+    assert.deepEqual(s.completed, [0, 1]);
+    order(s, 'launch', { to: 1 });
+  }
+});
+
+test('guide resumes from actual buildings and remembers opting out without changing the campaign', () => {
+  const slots = {};
+  const player = {
+    loadGameProgress: (_, key) => slots[key] ?? {},
+    saveGameProgress: (_, key, data) => { slots[key] = { ...slots[key], ...data }; },
+  };
+  let game = play(player);
+  for (const type of ['depart', 'next', 'next', 'survey', 'land']) game.select({ type, tile: 24 });
+  game.select({ type: 'plan', kind: 'solar' });
+  game.input('b');
+  assert.ok(!game.state.colonies[0].sites.includes('solar'));
+  game.select({ type: 'build', kind: 'pump', tile: 4 });
+  game.select({ type: 'guide', enabled: false });
+  game = play(player);
+  assert.equal(guiding(game.state, game.ui), false);
+  game.select(panelFor(game.state, { id: 'help' }, game.ui).rows[0].action);
+  game = play(player);
+  const s = game.state, c = s.colonies[0], w = worldAt(s);
+  assert.equal(guiding(s, game.ui), true);
+  assert.equal(lesson(s, c, w, forecast(c, w, s)).kind, 'solar');
+  game.select({ type: 'build', kind: 'solar', tile: 3 });
+  assert.equal(lesson(s, c, w, forecast(c, w, s)).kind, 'air');
+  game.select({ type: 'recycle', tile: 4 });
+  assert.equal(lesson(s, c, w, forecast(c, w, s)).kind, 'pump');
+  game.select({ type: 'mode', mode: 'creative' });
+  assert.equal(guiding(game.state, game.ui), false);
+});
+
+test('the first three-world win pauses the clock and opens the campaign goal once', () => {
+  const game = play(), s = game.state;
+  establish(s);
+  const c = s.colonies[0];
+  Object.assign(c, { people: 12, phase: 6 });
+  Object.assign(c.sites, { 8: 'home', 10: 'park', 11: 'solar', 12: 'solar' });
+  s.colonies[1] = structuredClone(c);
+  s.colonies[2] = structuredClone(c);
+  s.streak = 2;
+  game.select({ type: 'speed', speed: 1 });
+  game.tick(8000);
+  assert.ok(s.won);
+  assert.equal(game.ui.speed, 0);
+  assert.equal(game.ui.stack.at(-1).id, 'goal');
+  game.input('b');
+  game.input('y');
+  assert.equal(game.ui.stack.length, 0);
 });
 
 test('missions, research and deep-space surveys lead to a real fourth settlement', () => {

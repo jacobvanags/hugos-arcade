@@ -28,7 +28,7 @@ const planets = [
   },
   {
     name: 'Cinder', type: 'Volcanic planet', sun: 7, ore: 6, ice: 0, food: 2,
-    trait: 'Rich ore · Import water',
+    trait: 'Rich ore · Reclaim water',
     climate: 'Scorching', gravity: 1.4, atmosphere: 'Sulfur haze', dayLength: 36,
     core: ['r.oo.rr', 'o...ro.', '..r...?', 'ro..o.r', '.r....o', 'o..o.r.', 'rr..o.r'],
     mix: '........ooooooddrrrssuuch', channel: 'v',
@@ -50,8 +50,8 @@ const planets = [
     discovery: 'A fleet of rubber ducks has elected you admiral!',
   },
   {
-    name: 'Sirocco', type: 'Dune planet', sun: 9, ore: 4, ice: 0, food: 1,
-    trait: 'Solar bonanza · Dry dunes',
+    name: 'Sirocco', type: 'Dune planet', sun: 9, ore: 4, ice: 0, food: 2,
+    trait: 'Strong sun · Reclaim water',
     climate: 'Arid', gravity: .8, atmosphere: 'Dust storms', dayLength: 31,
     mix: '......dddddddddoorrsssssuchh',
     discovery: 'The dunes sing when you slide down them.',
@@ -85,8 +85,8 @@ const planets = [
     discovery: 'The local ducks have built a tiny spaceport.',
   },
   {
-    name: 'Drifter', type: 'Rogue planet', sun: 1, ore: 5, ice: 8, food: 1,
-    trait: 'Dim starlight · Uranium fields',
+    name: 'Drifter', type: 'Rogue planet', sun: 1, ore: 5, ice: 8, food: 2,
+    trait: 'Dim starlight · Use turbines',
     climate: 'Frozen', gravity: 1.1, atmosphere: 'Trace helium', dayLength: 93,
     mix: '........oooiiiiirrssuuuuuchh',
     discovery: 'An old night-light is still on, all alone.',
@@ -99,7 +99,7 @@ const planets = [
     discovery: 'The moon is cheese! The caves are bite marks.',
   },
   {
-    name: 'Eventide', type: 'Black hole frontier', sun: 2, ore: 8, ice: 2, food: 1,
+    name: 'Eventide', type: 'Black hole frontier', sun: 2, ore: 8, ice: 2, food: 2,
     trait: 'Heavy metals at the event horizon',
     climate: 'Volcanic', gravity: 2.2, atmosphere: 'Metal vapor', dayLength: 120,
     mix: '.......ooooooirrrssuuuccchh', channel: 'v',

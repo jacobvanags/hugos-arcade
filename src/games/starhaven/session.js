@@ -4,6 +4,7 @@ import { controls, speeds } from './interface.js';
 import { worldAt } from './planets.js';
 import { open } from './panels.js';
 import { allowed, foundation } from './phases.js';
+import { guiding, suggestedTile } from './guide.js';
 
 const wrap = (i, count) => count ? (i + count) % count : 0;
 
@@ -23,7 +24,9 @@ export function session({ load, save, exit, notify }) {
     ? 'legacy' : Object.hasOwn(modes, last) ? last : 'campaign';
   let state = read(selected);
   const ui = controls(state);
+  ui.guide = load(`guide-${selected}`)?.enabled;
   function focusFoundation() {
+    if (guiding(state, ui)) { ui.row = 0; return; }
     const c = state.colonies[state.active], w = worldAt(state);
     if (c.phase !== 3) return;
     const list = foundation(w);
@@ -63,7 +66,7 @@ export function session({ load, save, exit, notify }) {
     if (!b || !allowed(c, w, kind, b)) { ui.error = 'Complete the current colony phase first.'; return; }
     const error = i => siteError(c, w, kind, i, state);
     const preferred = ui.stack.find(p => p.id === 'site')?.tile;
-    let tile = preferred ?? c.sites.findIndex((_, i) => !error(i));
+    let tile = preferred ?? (guiding(state, ui) ? suggestedTile(state, w, kind) : c.sites.findIndex((_, i) => !error(i)));
     if (tile < 0) {
       tile = c.sites.findIndex((v, i) => !v && (b.site ? w.land[i] === b.site : '.gd'.includes(w.land[i])));
       ui.error = tile >= 0 ? error(tile) : `No free ${b.site ? terrain[b.site].toLowerCase() : 'building'} sites on ${w.name}.`;
@@ -89,6 +92,23 @@ export function session({ load, save, exit, notify }) {
       case 'cancel': return cancel();
       case 'close': return close();
       case 'back': return back();
+      case 'guide':
+      case 'finishGuide':
+        if (!colony.phase) return;
+        close();
+        cancel();
+        ui.guide = type === 'guide' && action.enabled;
+        save(`guide-${selected}`, { enabled: ui.guide });
+        ui.speed = 0;
+        ui.tab = type === 'finishGuide' ? 1 : 0;
+        ui.row = ui.tab;
+        ui.sector = Math.floor(state.active / 3);
+        focusFoundation();
+        return;
+      case 'inspect':
+        ui.map = true;
+        follow(ui.cam, ui.tile);
+        return;
       case 'open':
         ui.stack.push({ ...action.page, previous: ui.row, offset: 0 });
         ui.row = 0;
@@ -123,6 +143,7 @@ export function session({ load, save, exit, notify }) {
           selected = action.mode;
           state = read(selected);
           Object.assign(ui, controls(state), { touch: ui.touch, pad: ui.pad });
+          ui.guide = load(`guide-${selected}`)?.enabled;
           focusFoundation();
           store();
         } else close();
@@ -153,7 +174,7 @@ export function session({ load, save, exit, notify }) {
         if (worldAt(state).land[tile] === '?' && !colony.discovered) return select({ type: 'scan', tile });
         return select(open('site', { tile }));
     }
-    const before = colony.phase;
+    const before = colony.phase, won = state.won;
     const error = act(state, action);
     if (error) { ui.error = error; notify('error', state); return; }
     if (before !== colony.phase || ['depart', 'survey', 'invite'].includes(type)) {
@@ -181,7 +202,15 @@ export function session({ load, save, exit, notify }) {
       do { back(); } while (ui.stack.at(-1)?.id === 'fleet' && ui.stack.at(-1).view && ui.stack.at(-1).view !== 'ship');
     }
     if (!state.event && ['build', 'recycle', 'invite', 'visit'].includes(type)) focusFoundation();
+    if (!state.event && !ui.stack.length && guiding(state, ui)) {
+      ui.row = 0;
+      if (type === 'next' && !action.auto) ui.speed = 0;
+    }
     if (type === 'scan') select(open('journal'));
+    if (state.mode === 'campaign' && !won && state.won) {
+      ui.speed = 0;
+      select(open('goal'));
+    }
     if (ui.stack.length) ui.note = state.news;
     store();
     notify(action.auto ? 'auto' : type, state);

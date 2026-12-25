@@ -132,6 +132,12 @@ test('offline app: controller navigation, all games, save across restarts and qu
   await enterStarhaven();
   await tap(0); // resume shuttle flight after the offline restart
   await tap(3);
+  await tap(0); // the guide suggests a garden instead of the full menu's mine
+  await tap(0);
+  assert.ok((await readProgress()).starhaven.colony.colonies[0].sites.includes('park'));
+  await tap(12); // wrap to full controls
+  await tap(0);
+  assert.equal((await readProgress()).starhaven['guide-campaign'].enabled, false);
   await tap(1);
   await page.locator('.tower-defense:focus').waitFor();
   const resumed = (await readProgress()).starhaven.colony;

@@ -140,9 +140,9 @@ test('automatic routes retry missing stock, power and fuel; cancellation preserv
   b.fuel = 1;
   tick(s);
   assert.equal(ship.trip.good, 'food');
-  assert.equal(b.food, 0);
+  assert.equal(b.food, 4); // leave two sols of meals for ten residents
   land(s);
-  assert.equal(a.food, 12);
+  assert.equal(a.food, 8);
   assert.equal(ship.trip.good, 'water');
   ok(s, 'stop');
   reject(s, 'stop');

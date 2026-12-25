@@ -1,3 +1,5 @@
+import { dailyNeeds, reserveFor } from './supplies.js';
+
 const hulls = {
   cargo:     { name: 'Atlas', cargo: 24, seats: 0, alloy: 14, credits: 24, role: 'Heavy freight' },
   passenger: { name: 'Lark', cargo: 10, seats: 8, alloy: 12, credits: 22, role: 'Passenger liner' },
@@ -138,8 +140,9 @@ function depart(state, ship, order, worlds, goods, forecast) {
   if (op === 'freight') {
     if (!goods.includes(good)) return 'Choose cargo.';
     // Reserve propulsion fuel first, even when hauling fuel as cargo.
-    const stock = Math.floor(colony[good] ?? 0) - (good === 'fuel' ? fuel : 0);
-    if (stock <= 0) return `Waiting for ${good} on ${worlds[ship.home].name}.`;
+    const reserve = reserveFor(colony, dailyNeeds(colony, state.mode))[good] ?? 0;
+    const stock = Math.floor(colony[good] ?? 0) - (good === 'fuel' ? fuel : reserve);
+    if (stock <= 0) return `Waiting for ${good} on ${worlds[ship.home].name}.${reserve ? ` Keeping ${reserve} for residents.` : ''}`;
     trip.good = good;
     trip.count = Math.min(capacity.cargo, stock);
     colony[good] -= trip.count;

@@ -115,8 +115,8 @@ export const buildings = {
   park: leisure('Sky garden', 5, -1, 'park', '+15 morale · Faster growth', { gardens: 1 }),
   port: space('Shipyard', 8, -3, 'port', 'Launch ships · Upgrades earn credits', { unique: true }),
   air: resource('Air scrubber', 2, -1, 'pump', '2 oxygen per sol', { yields: { oxygen: 2 } }),
-  reclaimer: resource('Water reclaimer', 3, -1, 'pump', '1 water per sol · One per base', {
-    yields: { water: 1 }, unique: true,
+  reclaimer: resource('Water reclaimer', 3, -1, 'pump', '2 water per sol · One per base', {
+    yields: { water: 2 }, unique: true,
   }),
 
   cabin: housing('Crew cabin', 2, 0, 'home', '3 beds · No power needed', { beds: 3 }),
@@ -395,7 +395,7 @@ function yieldBonus(c, kind, tile, state) {
   return 0;
 }
 
-export function industryForecast(c, w, state) {
+export function industryForecast(c, w, state, protectedStock = {}) {
   const net = Object.fromEntries(goods.map(g => [g, 0]));
   const result = {
     power: 0, beds: 0, gardens: 0, net, science: 0, income: 0, morale: 0,
@@ -408,7 +408,10 @@ export function industryForecast(c, w, state) {
     const recipe = Object.entries(inputs);
     let runs = level;
     for (const [good, n] of recipe) {
-      runs = Math.min(runs, Math.floor(((c[good] ?? 0) + net[good]) / n));
+      const stock = (c[good] ?? 0) + net[good];
+      const available = Math.max(0, stock - (protectedStock[good] ?? 0));
+      runs = Math.min(runs, Math.floor(available / n));
+      if (stock >= n && available < n) result.reserved = good;
     }
     for (const [good, n] of recipe) net[good] -= n * runs;
     return runs;

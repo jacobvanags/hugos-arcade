@@ -2,6 +2,8 @@ import { buildings, goods, forecast, meteor, objective, output, marketPrice, sit
 import { building, camera, landscape, oval, planet, position, rect, rocket, shape, sky, tileAt } from './landscape.js';
 import { basics, capital as title, signed, open, panelFor } from './panels.js';
 import { foundation, landingSites, lifeSupport, stages } from './phases.js';
+import { guiding } from './guide.js';
+import { drawGoal, drawGuide } from './guideView.js';
 
 const light = '#f1f7ff', soft = '#b5c6e4', mint = '#71f5d3', gold = '#ffda82', red = '#ff968c';
 const navy = '#101d39', line = '#304565', orange = '#ff935a';
@@ -38,6 +40,11 @@ function icon(c, kind, x, y) {
     shape(c, '#64c9ff', 0, -16, 9, -1, -9, -1);
     oval(c, 0, 3, 10, 10, '#64c9ff');
     oval(c, -4, 3, 2, 4, light);
+  } else if (kind === 'oxygen') {
+    for (const [dx, dy, r] of [[-5, 5, 8], [7, -6, 6], [-6, -11, 3]]) {
+      oval(c, dx, dy, r, r, '#9beaff');
+      oval(c, dx - 2, dy - 2, r / 3, r / 3, light);
+    }
   } else if (kind === 'food') {
     oval(c, 0, 1, 15, 9, '#9fe37c', -.74);
     shape(c, '#32715d', -12, 14, 9, -8, -9, 15);
@@ -96,8 +103,18 @@ export function draw(c, state, ui, t) {
   }
 
   function overlay() {
-    const data = panelFor(state, modal, ui);
     targets.length = menu.length = 0;
+    if (modal.id === 'goal') {
+      ui.columns = ui.pages = 1;
+      sky(c, 0, t, false);
+      drawGoal(c, state, stats, t, text, icon);
+      text('Campaign', 818, 238, 31, mint, 300, 'left', true);
+      text(state.won ? 'Home system complete' : `${state.streak} of 3 sols in a row`, 818, 288, 21, light);
+      button(818, 346, 305, 60, { type: 'close' }, 'Back to colony', true, false, true);
+      button(818, 420, 305, 54, open('missions'), 'Missions & rewards', true);
+      return;
+    }
+    const data = panelFor(state, modal, ui);
     const grid = modal.id === 'command' || (modal.id === 'catalog' && !modal.group);
     const cols = grid && data.rows.length > 5 ? 2 : 1;
     const size = cols * 5;
@@ -219,19 +236,30 @@ export function draw(c, state, ui, t) {
     }
   }
 
-  sky(c, index, t);
+  const guided = guiding(state, ui);
+  const intro = guided && state.mode === 'campaign' && phase === 1 && !eta;
+  sky(c, index, t, !intro);
   const hovered = ui.pointer && !modal ? tileAt(ui.pointer.x, ui.pointer.y, ui.cam) : -1;
   const tile = hovered >= 0 ? hovered : ui.map ? ui.tile : -1;
-  if (phase === 1) approach();
+  if (intro) drawGoal(c, state, stats, t, text, icon);
+  else if (phase === 1) approach();
   else if (ui.tab !== 1 && phase === 2 && !scanned) planet(c, 391, 384, 148, index, true);
   else if (ui.tab !== 1) {
     const current = sites.find(site => site.tile === tile)?.tile ?? sites[ui.row]?.tile ?? tile;
-    landscape(c, index, colony, t, current, ui.kind ? i => !siteError(colony, w, ui.kind, i, state) : null, ui.cam, w);
+    landscape(c, index, colony, t, current, ui.kind ? i => !siteError(colony, w, ui.kind, i, state) : null, ui.cam, w, guided);
     sites.forEach((site, i) => {
       const [x, y] = position(site.tile, ui.cam);
       oval(c, x, y, 17, 17, site.tile === current ? gold : mint);
       text(`${i + 1}`, x, y, 18, navy, 26, 'center');
     });
+  }
+  if (guided) {
+    drawGuide(c, state, ui, t, { w, f, button, text, icon, details, sites, tile });
+    if (modal) overlay();
+    if (ui.row >= menu.length) ui.row = 0;
+    ui.targets = targets;
+    ui.menu = menu;
+    return;
   }
   rect(c, 0, 0, 1152, 76, 0, '#0e1931');
   rect(c, 0, 75, 1152, 1, 0, line);
@@ -255,6 +283,8 @@ export function draw(c, state, ui, t) {
   text(objective(state), 25, 179, 19, gold, 520);
   button(273, 93, 130, 42, open(phase && phase < 6 ? 'journey' : 'missions'), phase && phase < 6 ? 'Phases' : 'Missions');
   button(414, 93, 145, 42, open('command'), ui.pad ? 'Start · Menu' : 'Command', false, true);
+  if (phase) button(568, 93, 97, 42, { type: 'guide', enabled: true }, 'Guide');
+  if (state.mode === 'campaign') button(674, 93, 102, 42, open('goal'), 'Goal');
   const m = !early && meteor(state);
   if (m && ui.tab !== 1) {
     button(22, 204, 224, 48, { type: 'catch' }, '', false, true);
@@ -276,8 +306,12 @@ export function draw(c, state, ui, t) {
   });
   if (ui.tab === 0 && phase < 3) expedition();
   else if (ui.tab === 0) {
-    const list = phase === 3 ? foundation(w) : phase === 4 ? ['mine', 'solar', w.ice ? 'pump' : 'reclaimer', 'farm', 'home', 'park', 'school']
-      : phase === 5 ? ['mine', 'solar', 'lab', 'farm', 'home', 'park', 'port'] : basics;
+    const water = w.ice ? 'pump' : colony.sites.includes('reclaimer') ? 'pipeline' : 'reclaimer';
+    const power = w.sun < 3 && w.land.includes('r') ? 'wind' : 'solar';
+    const list = phase === 3 ? foundation(w) : [
+      w.ore ? 'mine' : 'wind', power, phase === 5 && f.risk?.good !== 'water' ? 'lab' : water,
+      'farm', 'home', 'park', phase === 4 ? 'school' : 'port',
+    ];
     list.forEach((kind, i) => {
       const b = buildings[kind], y = 153 + i * 57;
       button(807, y, 318, 52, { type: 'plan', kind }, '', true, ui.kind === kind);
@@ -362,9 +396,12 @@ export function draw(c, state, ui, t) {
   if (ui.progress) rect(c, 812, 696, 308 * ui.progress, 3, 1, mint);
 
   rect(c, 16, 600, 764, 105, 16, navy, line);
-  let message = state.news, info = `${f.status}   ·   1 food + water per ${state.mode === 'survival' ? 3 : 4} people each sol.`;
+  let message = state.news, info = f.status;
   if (early) info = phase === 3 ? 'Drones are preparing the base. No one lands until life support is safe.' : 'Only the robotic probe is traveling. No settlers are aboard.';
-  else if (phase) info = `${f.status}   ·   Oxygen ${colony.oxygen} (${signed(f.oxygen)}/sol) · 1 per 8 residents`;
+  else {
+    info += `   ·   Crew uses ${f.demand.water} water, ${f.demand.food} food/sol`;
+    if (phase) info += `   ·   Oxygen ${colony.oxygen} (${signed(f.oxygen)}/sol)`;
+  }
   if (ui.tab === 1) info = state.mode === 'creative' ? 'Select a system, then settle any world for free.' :
     'Choose a system. Settle with a shipyard and 8 people. Fleet handles surveys.';
   if (ui.tab === 2) info = `Income: ${signed(income)} credits/sol across all colonies. Trade in bundles of 5.`;

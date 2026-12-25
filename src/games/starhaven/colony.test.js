@@ -207,9 +207,9 @@ test('a fresh game can settle and sustain all three worlds, including a save mid
   visit(0);
   launch(2, 'alloy');
   days(1);
-  assert.equal(s.colonies[2].alloy, 2);
+  assert.equal(s.colonies[2].alloy, 10); // extra parts on the ore-free moon
   days(1);
-  assert.equal(s.colonies[2].alloy, 8);
+  assert.equal(s.colonies[2].alloy, 16);
   visit(2);
   build('home', 14);
   visit(0);

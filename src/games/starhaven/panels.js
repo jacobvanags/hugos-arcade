@@ -4,6 +4,7 @@ import { terrain, terraformPanel, worldAt } from './planets.js';
 import { fleetPanel } from './fleet.js';
 import { societyPanel } from './society.js';
 import { allowed, stages, phaseGoal } from './phases.js';
+import { guiding } from './guide.js';
 
 export const open = (id, fields) => ({ type: 'open', page: { id, ...fields } });
 const row = (title, detail, action = null) => ({ title, detail, action });
@@ -107,10 +108,12 @@ export function panelFor(state, page, ui = {}) {
         !growing && row('Fleet', `${state.ships.length} ships · Routes & surveys`, open('fleet')),
         !growing && row('Terraform', `${w.climate} · Stage ${c.terraform ?? 0}/3`, open('planet')),
         !early && row('Field journal', 'Pets, ruins & alien life', open('journal')),
-        !early && row('Missions', capital(state.mode), open('missions')),
+        !early && (state.mode === 'campaign' ? row('Campaign goal', 'Three worlds · Missions & rewards', open('goal'))
+          : row('Missions', capital(state.mode), open('missions'))),
         row('Game modes', 'Independent saves', open('modes')),
+        early && state.mode === 'campaign' && row('Campaign goal', 'Three worlds · Missions & rewards', open('goal')),
         (!early || state.active > 0) && row('Reports', 'Growth, warnings & arrivals', open('reports')),
-        row('How to play', 'Controls and strategy', open('help')),
+        row(c.phase ? 'Guide & help' : 'How to play', 'Controls and strategy', open('help')),
       ].filter(Boolean));
     case 'catalog': return catalog(state, page);
     case 'site': return sitePanel(state, page.tile);
@@ -134,8 +137,9 @@ export function panelFor(state, page, ui = {}) {
         ...state.colonies.flatMap((colony, i) => {
           if (!colony) return [];
           const f = forecast(colony, worldAt(state, i), state);
-          const rows = [row(`${state.worlds[i].name} · ${f.status}`, `${f.morale}% morale · ${colony.water} water · ${colony.food} food · ${signed(f.income)} credits/sol`,
+          const rows = [row(`${state.worlds[i].name} · ${f.status}`, `${f.morale}% morale · Water ${colony.water} (${signed(f.water)}) · Food ${colony.food} (${signed(f.food)}) · ${signed(f.income)} credits/sol`,
             { type: 'visit', to: i })];
+          if (f.reserved) rows.push(row('Industry waiting', `Keeping two sols of ${f.reserved} for residents. Increase production to restart.`));
           if (colony.orbital || colony.sites.includes('ring')) {
             rows.push(row(`${state.worlds[i].name} · ${colony.orbital.toLocaleString()} in orbit`,
               `${signed(f.orbit)} per sol · Requires elevator, power and spare food, water and oxygen`));
@@ -146,8 +150,13 @@ export function panelFor(state, page, ui = {}) {
       ]);
     case 'help':
       return panel('Flight manual', 'A sol is a day on all colonies. Time starts paused. Each action saves.', [
+        ...(c.phase ? [row(guiding(state, ui) ? 'Use full controls' : 'Start guided play',
+          'Switch between one step at a time and the full control panel. Your colony stays as it is.',
+          { type: 'guide', enabled: !guiding(state, ui) })] : []),
         row('First landing', 'Launch a probe, advance two sols, scan the planet and pick a landing zone.'),
         row('Life support', 'Build the five systems. Store oxygen, water and food before calling settlers.'),
+        row('Dry worlds', 'One reclaimer makes 2 water per sol. Upgrade it or put pipelines next to it.'),
+        row('Supply priority', 'Industry and freight leave two sols of supplies for residents. Reports show net changes.'),
         row('Build & explore', 'Drag to pan. Zoom with + / − or triggers. Select a site for upgrades or projects.'),
         row('Look after people', 'Open People to fund requests. Add jobs, schools, clinics and parks as you grow.'),
         row('From ore to orbit', 'Build a lab for science. Learn Engineering to turn iron into steel and parts.'),

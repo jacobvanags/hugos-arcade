@@ -3,6 +3,7 @@ import { goods, buildings, construct, upgrade, recycle, industryForecast, prices
 import { initSociety, advanceSociety, syncResidents, wellBeing, scanSignal, societyAction } from './society.js';
 import { initFleet, advanceFleet, fleetAction } from './fleet.js';
 import { advancePhase, expeditionOrder, phaseGoal } from './phases.js';
+import { dailyNeeds, essentials, firstShortfall, reserveFor } from './supplies.js';
 
 export { worlds, terrain } from './planets.js';
 export { buildings, goods, output, siteError, prices } from './industry.js';
@@ -26,6 +27,8 @@ function landing(mode, phase, world) {
     // 13 alloy for air, water, food and shelter. The lander powers two
     // units; even a dim rogue world can afford the remaining solar arrays.
     c.alloy = 13 + 3 * Math.ceil(3 / world.sun) + (mode === 'sandbox' ? 20 : mode === 'survival' ? 2 : 5);
+    // No ore on Rime: pack enough extra parts for power and a garden.
+    if (!world.ore) c.alloy += 8;
     c.oxygen = 0;
   }
   return c;
@@ -102,41 +105,42 @@ function orbitalGrowth(c, stats) {
   const level = c.levels[ring] ?? 1;
   const target = Math.min(100000 * level, c.orbital + 2500 * level);
   const lots = Math.ceil(target / 50000);
-  const needs = ['food', 'water', 'oxygen'];
-  if (!needs.every(g => c[g] + stats.net[g] >= lots + 2)) return -Math.min(2500, c.orbital);
-  for (const g of needs) stats.net[g] -= lots;
+  if (!essentials.every(g => c[g] + stats.net[g] >= lots + 2)) return -Math.min(2500, c.orbital);
+  for (const g of essentials) stats.net[g] -= lots;
   return target - c.orbital;
 }
 
 export function forecast(colony, world, state) {
   const { people } = colony;
-  const industry = industryForecast(colony, world, state);
+  const demand = dailyNeeds(colony, state?.mode);
+  const industry = industryForecast(colony, world, state, reserveFor(colony, demand, true));
   const { net, power, beds, gardens } = industry;
   const social = wellBeing(colony, industry);
-  const supply = Math.ceil(people / (state?.mode === 'survival' ? 3 : 4));
   for (const good of ['alloy', 'food', 'water']) {
     const scavenged = !colony.phase || (good === 'alloy' && colony.phase >= 3) ? landerSupply(world, good) : 0;
-    net[good] += scavenged - (good === 'alloy' ? 0 : supply);
+    net[good] += scavenged;
   }
-  if (colony.phase) net.oxygen -= Math.ceil(people / 8);
+  for (const good of essentials) net[good] -= demand[good];
   if (colony.phase < 4) {
     const status = colony.phase < 3 ? 'No surface base' : `Drone base · ${colony.oxygen} oxygen`;
     return { ...industry, ...net, morale: 0, growth: 0, orbit: 0, status, problem: power < 0 ? 'Power outage' : '', income: 0 };
   }
   const orbit = orbitalGrowth(colony, industry);
-  const shortage = ['water', 'food', 'oxygen'].find(g => colony[g] + net[g] < 0);
+  const risk = firstShortfall(colony, net);
+  const shortage = risk?.sols === 0 ? risk.good : null;
   const cramped = people > beds;
   const problem = power < 0 ? 'Power outage' : shortage ? `No ${shortage}` : cramped ? 'Overcrowded' : '';
   const morale = problem ? 25 : Math.max(0, Math.min(100, 70 + gardens * 15 + (people < beds ? 5 : 0) + social.morale + industry.morale));
-  const reserves = colony.food + net.food >= 2 && colony.water + net.water >= 2 &&
+  const reserves = !risk && colony.food + net.food >= 2 && colony.water + net.water >= 2 &&
     (!colony.phase || colony.oxygen + net.oxygen >= 2);
   const inbound = state?.ships?.reduce((n, ship) => n + (ship.trip?.op === 'move' &&
     state.colonies[ship.trip.to] === colony ? ship.trip.count : 0), 0) ?? 0;
   const limit = colony.phase === 4 ? Math.min(8, beds) : beds;
   const growth = problem ? -Math.min(2, people - 2) : !reserves ? 0
     : Math.min(Math.max(0, limit - people - inbound), (gardens ? 4 : 2) + social.growth);
-  const status = problem || (people === beds ? 'All beds full' : !reserves ? 'Stock life support' : `+${growth} settlers next sol`);
-  return { ...industry, ...net, morale, growth, orbit, status, problem,
+  const status = problem || (risk ? `${risk.good} left: ${risk.sols} sol${risk.sols === 1 ? '' : 's'}`
+    : people === beds ? 'All beds full' : !reserves ? 'Stock life support' : `+${growth} settlers next sol`);
+  return { ...industry, ...net, morale, growth, orbit, status, problem, risk, demand,
     income: Math.floor(people / 4) + industry.income + Math.floor(colony.orbital / 10000) };
 }
 
@@ -167,8 +171,10 @@ export function flightError(state, to, good) {
     if (free) return null;
     if (colony.people < 8) return 'Reach 8 settlers before launching.';
     if (state.credits < 20 || colony.alloy < 8) return 'Need 20 credits and 8 alloy.';
-  } else if (!goods.includes(good) || colony[good] < 6 || state.credits < 2) {
-    return `Need 2 credits and 6 ${good}.`;
+  } else {
+    if (!goods.includes(good) || colony[good] < 6 || state.credits < 2) return `Need 2 credits and 6 ${good}.`;
+    const reserve = reserveFor(colony, dailyNeeds(colony, state.mode))[good] ?? 0;
+    if (colony[good] - 6 < reserve) return `Keep ${reserve} ${good} for residents before shipping 6.`;
   }
   return null;
 }
@@ -188,7 +194,9 @@ function advance(state) {
     if (next.orbit < 0) warnings.push(`${local[i].name}: orbital evacuation`);
     // Apply departures on the ground before incoming passenger ships dock.
     if (next.growth < 0) syncResidents(state, c, i);
-    if (c.people && !local[i].ice && c.water <= 2 * Math.ceil(c.people / 4)) warnings.push(`${worlds[i].name} needs water`);
+    if (next.risk && !next.problem && [5, 2].includes(next.risk.sols)) {
+      warnings.push(`${local[i].name}: ${next.risk.sols - 1} more sols of ${next.risk.good}`);
+    }
     if (next.problem) reports.push(`${worlds[i].name}: ${next.problem.toLowerCase()}`);
     else if (next.growth) reports.push(`${worlds[i].name}: +${next.growth} settlers`);
   });
@@ -334,16 +342,21 @@ export function objective(state) {
   const c = state.colonies[state.active], w = worldAt(state);
   const f = forecast(c, w, state);
   if (c.phase < 4) return phaseGoal(state, c, w, f);
-  if (f.power < 0) return 'Restore power with a solar array.';
-  if (f.problem === 'No oxygen') return 'Build or upgrade an air scrubber.';
-  if (f.problem) return `${f.problem}! ${f.beds < c.people ? 'Build a habitat.' : 'Buy supplies in Trade.'}`;
+  if (f.power < 0) return w.sun < 3 ? 'Build a cliff turbine for 6 power.' : 'Restore power with a solar array.';
+  if (f.risk?.good === 'water') {
+    if (w.ice) return 'Low water. Build or upgrade an ice pump.';
+    if (!c.sites.includes('reclaimer')) return 'Low water. Build a water reclaimer.';
+    return 'Low water. Upgrade the reclaimer or add a pipeline beside it.';
+  }
+  if (f.risk?.good === 'food') return 'Low food. Build or upgrade a grow dome.';
+  if (f.risk?.good === 'oxygen') return 'Build or upgrade an air scrubber.';
+  if (f.problem) return `${f.problem}! Build a habitat.`;
   if (c.phase < 6) return phaseGoal(state, c, w, f);
   if (state.mode === 'survival') return `Survival · ${state.safeSols}/100 safe sols with 12+ on Verdant`;
   if (state.mode === 'creative') return 'Creative · Free builds and all research unlocked';
   const mission = missions[state.completed.length];
   if (state.mode === 'campaign' && mission?.[2](state)) return `Claim reward: ${mission[0]} in Missions`;
   if (state.won) return state.mode === 'campaign' && mission ? mission[1] : 'Starhaven established • Free play';
-  if (!w.ice && c.water < 6) return 'Import water from Trade or send a shipment here.';
   if (state.colonies.slice(0, 3).every(Boolean)) {
     if (f.beds < 12) return 'Build a habitat for 12 settlers.';
     if (f.morale < 80) return 'Build a sky garden to boost morale.';

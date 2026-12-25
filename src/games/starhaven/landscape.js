@@ -72,7 +72,7 @@ export function planet(c, x, y, r, index, rings = false) {
   c.restore();
 }
 
-export function sky(c, index, t) {
+export function sky(c, index, t, showPlanets = true) {
   rect(c, 0, 0, 1152, 720, 0, '#080f23');
   glow(c, 211, 439, 513, ['#154363', '#622640', '#282e72'][index % 3]);
   glow(c, 665, 217, 413, '#442c7399');
@@ -87,6 +87,7 @@ export function sky(c, index, t) {
       c.fillRect(x, y - s, 1, s * 2);
     }
   }
+  if (!showPlanets) return;
   planet(c, 674, 177, 56, (index + 2) % 3, true);
   planet(c, 569, 133, 14, (index + 1) % 3);
 }
@@ -248,7 +249,7 @@ const gold = '#ffdf7d';
 const widths = [21, 15, 11, 9, 7, 5, 3];
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const radius = cam => (widths[cam.zoom] - 1) / 2;
-const scale = cam => 7 / widths[cam.zoom];
+export const scale = cam => 7 / widths[cam.zoom];
 const inMap = (x, y) => x >= 0 && y >= 190 && x < 790 && y < 595;
 
 export function camera() {
@@ -336,7 +337,7 @@ const groundColors = {
   g: '#659956', i: '#477fa0', o: '#95604a', b: '#317cca', w: '#186b83', v: '#a34233', d: '#eeb06f',
 };
 
-export function landscape(c, index, colony, t, cursor = -1, valid = null, cam = camera(), world = worlds[index]) {
+export function landscape(c, index, colony, t, cursor = -1, valid = null, cam = camera(), world = worlds[index], guided = false) {
   const colors = palettes[index % 3], r = radius(cam), s = scale(cam);
   c.save();
   c.beginPath();
@@ -370,9 +371,9 @@ export function landscape(c, index, colony, t, cursor = -1, valid = null, cam = 
     if (valid?.(i) || cursor === i) {
       const active = cursor === i;
       const color = active ? gold : teal;
-      shape(c, color + (active ? '55' : '28'), x, y - 25, x + 50, y, x, y + 25, x - 50, y);
+      shape(c, color + (active ? '55' : guided ? '0e' : '28'), x, y - 25, x + 50, y, x, y + 25, x - 50, y);
       c.closePath();
-      c.strokeStyle = color;
+      c.strokeStyle = guided && !active ? color + '95' : color;
       c.lineWidth = active ? 4 : 2;
       c.stroke();
     }
