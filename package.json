@@ -8,7 +8,7 @@
     "build": "vite build && npm run build:deck && node deck/publish.cjs",
     "build:deck": "vite build --mode deck --outDir deck/web && node deck/licenses.cjs",
     "package:deck": "npm run build:deck && npm --prefix deck run package",
-    "test": "node --test deck/update.test.cjs src/context/*.test.js src/shared/*.test.js src/games/cheese-run/cheese-run.test.mjs src/games/tower-defense/tests/*.test.js",
+    "test": "node --test deck/update.test.cjs src/context/*.test.js src/shared/*.test.js src/games/starhaven/*.test.js src/games/cheese-run/cheese-run.test.mjs src/games/tower-defense/tests/*.test.js",
     "lint": "eslint .",
     "preview": "vite preview"
   },

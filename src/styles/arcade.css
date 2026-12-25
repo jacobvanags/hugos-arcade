@@ -43,20 +43,22 @@
 }
 .arcade-machines {
   position: absolute;
-  inset: 22% 0 auto;
+  inset: 26% 0 auto;
   display: flex;
   justify-content: center;
-  gap: 4.5%;
+  gap: 1.75%;
 }
 .machine {
   --light: #1684ff;
   position: relative;
-  width: 31%;
+  width: 25.8%;
   aspect-ratio: 360/550;
   border-radius: 6%;
   isolation: isolate;
 }
 .machine.cheese-run { --light: #ff6322; }
+.machine.starhaven { --light: #65ffde; }
+.machine.starhaven canvas { opacity: 1; }
 .machine::before, .machine::after {
   position: absolute;
   content: '';
@@ -112,17 +114,17 @@
 .push-start { filter: drop-shadow(0 0 6px var(--light)); }
 .room-trophies {
   position: absolute;
-  left: 2.8%;
-  width: 12.8%;
-  bottom: 21%;
+  left: .5%;
+  width: 9%;
+  bottom: 14%;
   border-radius: 5%;
   filter: drop-shadow(0 0 11px #ffb33733);
   transition: transform .2s ease;
 }
 .arcade .room-workshop {
   position: absolute;
-  width: 17%;
-  right: .4%;
+  width: 9.5%;
+  right: .15%;
   bottom: 9%;
   pointer-events: none;
 }
@@ -175,9 +177,10 @@
 .machine:active .push-start { transform: translateY(4px); }
 .arcade[data-launch] .arcade-camera {
   animation: enter-machine .58s cubic-bezier(.55, .01, .82, .65) forwards;
-  --move: 17.75;
+  --move: 27.55;
 }
-.arcade[data-launch="cheese-run"] .arcade-camera { --move: -17.75; }
+.arcade[data-launch="cheese-run"] .arcade-camera { --move: 0; }
+.arcade[data-launch="starhaven"] .arcade-camera { --move: -27.55; }
 .arcade[data-launch] .room-tools { opacity: 0; }
 .arcade[data-launch] .machine-front { transform: none; }
 .room-overlay { display: grid; place-items: center; }
@@ -227,7 +230,7 @@
   .arcade-camera { background-size: auto 100%; }
   .arcade-stage { width: min(100vw, 74dvh); aspect-ratio: 1 / 1.24; }
   .arcade-machines { top: 28%; gap: 2%; }
-  .machine { width: 46%; }
+  .machine { width: 30.7%; }
   .room-title { left: 3%; width: 94%; top: 8%; }
   .room-trophies { width: 12%; left: 10%; bottom: -4%; }
   .arcade .room-workshop { width: 13%; bottom: -4%; right: 10%; }

@@ -17,11 +17,13 @@ const Menu = DECK ? DeckMenu : Fragment;
 // Lazy load game canvases
 const TowerDefense = lazy(() => import('./games/tower-defense/GameCanvas'));
 const CheeseRun = lazy(() => import('./games/cheese-run/GameCanvas'));
+const Starhaven = lazy(() => import('./games/starhaven/GameCanvas'));
 
 /** Map of game IDs to their canvas components */
 const GAME_COMPONENTS = {
   'tower-defense': TowerDefense,
   'cheese-run': CheeseRun,
+  starhaven: Starhaven,
 };
 
 function ArcadeShell() {

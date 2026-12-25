@@ -8,11 +8,13 @@
 
 import * as TowerDefense from './tower-defense/index.js';
 import * as CheeseRun from './cheese-run/index.js';
+import * as Starhaven from './starhaven/index.js';
 
 /** All registered games */
 export const games = [
   TowerDefense,
   CheeseRun,
+  Starhaven,
 ];
 
 /**

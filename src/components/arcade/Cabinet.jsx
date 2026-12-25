@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { drawDemo } from './demos';
+import { drawCover } from '../../games/starhaven/cover';
 
 const themes = {
   'tower-defense': ['#baffff', '#29eaff', '#1189fc', '#224abc', '#142961', '#0a1635'],
   'cheese-run': ['#fff7ad', '#ffca38', '#ff7226', '#cb3046', '#6a1942', '#2e122c'],
+  starhaven: ['#ebfff9', '#61ffe0', '#29b2be', '#7657d9', '#41277d', '#181239'],
 };
 
 function Screen({ id }) {
@@ -16,17 +18,22 @@ function Screen({ id }) {
     // Stagger attract loops so at least one cabinet always displays its cover.
     function tick() {
       const t = ((performance.now() - start) / 1000 + (id === 'cheese-run' ? 12 : 0)) % 24;
+      if (id === 'starhaven') {
+        if (!document.hidden) drawCover(ctx, motion.matches ? 0 : t);
+        return;
+      }
       const active = !motion.matches && !document.hidden && t > 18;
       if (active) drawDemo(ctx, id, t - 18);
       canvas.style.opacity = active && t < 23.6 ? '1' : '0';
     }
+    tick();
     const interval = setInterval(tick, 1000 / 24);
     return () => clearInterval(interval);
   }, [id]);
 
   return (
     <span className="cabinet-screen">
-      <img src={`/${id === 'tower-defense' ? 'robot-defense' : 'cheese-run'}.webp`} alt="" />
+      {id !== 'starhaven' && <img src={`/${id === 'tower-defense' ? 'robot-defense' : 'cheese-run'}.webp`} alt="" />}
       <canvas width="480" height="360" ref={ref} />
     </span>
   );
